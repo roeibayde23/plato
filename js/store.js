@@ -191,6 +191,18 @@
     // v16: water logs live on the day; cup size / idea / custom goal live in prefs.water
     waterPrefs: function () { return Object.assign({ cupMl: 0, goalMl: 0 }, (st().prefs && st().prefs.water) || {}); },
     setWaterPrefs: function (p) { st().prefs.water = Object.assign({}, st().prefs.water || {}, p); stamp("prefs"); save(); },
+    // v18: ingredients the user moved to the bottom of the values-DB list (ids, in that order)
+    dbSink: function () { return ((st().prefs && st().prefs.dbSink) || []).slice(); },
+    isSink: function (id) { return this.dbSink().indexOf(id) >= 0; },
+    sinkIng: function (id) {
+      var a = this.dbSink().filter(function (x) { return x !== id; });
+      a.push(id);
+      st().prefs.dbSink = a; stamp("prefs"); save();
+    },
+    unsinkIng: function (id) {
+      st().prefs.dbSink = this.dbSink().filter(function (x) { return x !== id; });
+      stamp("prefs"); save();
+    },
     waterGoal: function () {
       var p = this.waterPrefs();
       if (p.goalMl >= 500) return p.goalMl;

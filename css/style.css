@@ -635,7 +635,9 @@ input.fromlabel{color:#2F5F2C}
 /* ---------- v12 ---------- */
 /* values DB: "הוספה" at the top-left of the header */
 .dbp{position:relative}
-.hdadd{position:absolute;left:18px;top:calc(var(--st) + 8px);height:36px;padding:0 14px;border-radius:12px;border:1.5px solid var(--g);background:var(--paper);color:var(--gd);font:700 15px Assistant;display:inline-flex;align-items:center;gap:4px;z-index:2}
+.dbp .phrow{display:flex;align-items:center;gap:10px;padding:0 16px 0 16px}
+.dbp .phrow h1{flex:1;min-width:0;padding:6px 4px 0 0;line-height:1.15}
+.hdadd{position:static;flex:0 0 auto;height:36px;padding:0 14px;margin-top:4px;border-radius:12px;border:1.5px solid var(--g);background:var(--paper);color:var(--gd);font:700 15px Assistant;display:inline-flex;align-items:center;gap:4px;white-space:nowrap}
 .hdadd:active{background:var(--gl)}
 /* builder: chosen items (in the meal) get the soft calories light-brown */
 .r4.on,.r4.dish.added,.dsw .r4.dish.added{background:#F3E7D6}

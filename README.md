@@ -22,6 +22,8 @@ Static PWA (vanilla JS, no build). Hebrew RTL, iPhone-first.
     python3 test/v15.py http://127.0.0.1:8781/         # v15: kcal ≤ goal is green for every goal type, pastel bars on home / strong on weekly, edit a logged meal from home
     python3 test/v16.py http://127.0.0.1:8781/         # v16: own-values ingredient entry, +/− toggle on list items, water FAB (cup sizes + glasses grid)
     python3 test/v17.py http://127.0.0.1:8781/         # v17: water FAB glass emoji, fireworks when a cup is logged
+    python3 test/v18.py http://127.0.0.1:8781/         # v18: sauces category, cup-size save, hide water FAB in builder, DB title-row add, move to bottom
+    python3 test/v19.py http://127.0.0.1:8781/         # v19: drop הכל in the values DB; רטבים before ירקות/פירות
     (cd supabase/functions/plato-label && deno test --allow-net --allow-env label_test.ts)   # plato-label function unit tests (fake Gemini + fake auth)
     PLATO_E2E_FILE=creds.json python3 test/v8_real.py  # real Supabase e2e with a throwaway, pre-confirmed account (OTP calls stubbed, no mail sent; delete it afterwards)
 Screenshots go to `shots/`.
@@ -62,3 +64,16 @@ Without the secret it answers `503 {"error":"not_configured"}` and the app says 
 - Adding a custom ingredient has two tabs: **לפי 100 גרם** (the existing product + grams flow, including label scan) and **ערכים משלי** (name + kcal / protein / carbs / fat for the portion you ate — not per 100 g). From the meal builder, own-values items are added straight to the meal.
 - In ingredient lists, the ＋ button becomes − after the item is added; tapping − removes it.
 - The floating tip button is replaced by a water FAB (🥛 glass emoji, with a progress ring). Tapping it opens a sheet with cup sizes (200/250/330/500 + custom) and a grid of glasses for the daily goal; tap a glass to fill or remove. Cup size is asked the first time and can be changed (or long-press the FAB). Daily goal defaults to 35 ml per kg of body weight (or 2,500 ml if weight is unknown). Logging a cup plays a short (~1 s) blue-and-gold fireworks burst (skipped when `prefers-reduced-motion` is on).
+
+
+## Sauces, cup size, and the values DB (v18)
+- A new **רטבים** category appears in the meal builder tabs and in מאגר ערכים. Existing condiments were moved into it (ketchup, soy sauce, mustard, tomato/marinara sauces, sweet chili, mayonnaise). Spreads such as tahini and hummus stay under שומן.
+- Cup size now saves clearly: tapping 200/250/330/500 stores the size immediately (and a toast confirms it). A custom size is entered on the size sheet and saved with **שמירת הגודל**. Changing size from the water tracker refreshes the glasses grid. Previously a hidden custom-size field on the tracker sheet made the app think you were still on the size form, so the new size did not show and a custom value had no Save action.
+- The water FAB is hidden while building a meal (`#/build`), so it no longer sits on top of the ingredient list. It stays on home and the other screens.
+- In מאגר ערכים, **＋ הוספה** sits on the same row as the title (it used to sit on the back-button row above the title).
+- From an ingredient's sheet in the values DB, **העברה לתחתית הרשימה** pins that item to the bottom of the current list (and of its category on the "הכל" screen). **החזרה למקום הרגיל ברשימה** undoes it. The order is stored in `prefs.dbSink` (syncs with the existing `plato_state` document; no new CASA tables).
+
+
+## Values DB tabs (v19)
+- The **הכל** tab is removed from מאגר ערכים. The screen opens on the first tab, **★ מנות**. Search filters the selected tab only (there is no combined all-categories list any more).
+- **רטבים** now sits before **ירקות** and **פירות**, in the values DB, the meal-builder tabs, and the custom-ingredient category list. The meal builder never had an הכל tab; only the order changed there. The builder still opens on חלבון.

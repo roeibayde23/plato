@@ -56,8 +56,8 @@
   }
 
   // ---------- ingredients ----------
-  var CATS = [["saved", "★"], ["protein", "חלבון"], ["carb", "פחמימה"], ["fat", "שומן"], ["vegetable", "ירקות"], ["fruit", "פירות"], ["other", "אחר"]];
-  var CAT_LABEL = { protein: "חלבון", carb: "פחמימה", fat: "שומן", vegetable: "ירקות", fruit: "פירות", other: "אחר" };
+  var CATS = [["saved", "★"], ["protein", "חלבון"], ["carb", "פחמימה"], ["fat", "שומן"], ["sauce", "רטבים"], ["vegetable", "ירקות"], ["fruit", "פירות"], ["other", "אחר"]];
+  var CAT_LABEL = { protein: "חלבון", carb: "פחמימה", fat: "שומן", sauce: "רטבים", vegetable: "ירקות", fruit: "פירות", other: "אחר" };
   var ESTIMATE = { asam_sweet_chili: 1, sweet_corn_canned_usda: 1, rice_paper: 1, whey_protein_powder: 1 };
   var BAD_UNIT = /^(כוס|חצי כוס|רבע כוס|אריזה|גביע|מנה|קערת|קופסה)/;
   // v7: a sensible starter set per tab before there is any usage history (order = priority)
@@ -133,7 +133,7 @@
 
   // ---------- state ----------
   var draft = null;    // {meal, items:{id:{mode,qty}}, order:[], open, tab, q, added:{dishId:n}}
-  var ui = { fixesOpen: false, fixAdding: false, weekOff: 0, dbCat: "all", dbQ: "" };
+  var ui = { fixesOpen: false, fixAdding: false, weekOff: 0, dbCat: "dishes", dbQ: "" };
 
   // date: the day this meal belongs to (past days from the day view); editId: editing an existing meal; fixed: snapshot items whose ingredient no longer exists
   function newDraft(meal, o) { o = o || {}; draft = { meal: meal, items: {}, order: [], open: false, tab: "protein", q: "", added: {}, more: {}, date: o.date || S.dateKey(), editId: o.editId || null, fixed: [] }; }
@@ -390,9 +390,10 @@
   }
   function fabPlace() {
     if (!fab.el) return;
-    var b = (location.hash || "").indexOf("#/build") === 0;
+    var h = location.hash || "";
+    var b = h.indexOf("#/build") === 0;
     fab.el.classList.toggle("lift", b);
-    document.body.classList.toggle("nofab", (location.hash || "").indexOf("#/login") === 0 || (location.hash || "").indexOf("#/welcome") === 0 || S.needsOnboard());
+    document.body.classList.toggle("nofab", b || h.indexOf("#/login") === 0 || h.indexOf("#/welcome") === 0 || S.needsOnboard());
     document.body.classList.toggle("sum-open", b && !!draft && !!draft.open);
     fabPaint();
   }
@@ -421,7 +422,14 @@
     openSheet(head("גודל הכוס", "💧") + '<p class="sublead">באיזה גודל הכוס שאתה שותה ממנה? אפשר לשנות אחר כך.</p><div class="sh-body">' +
       waterCupBtns(cur) +
       '<div class="frow" id="wcustom"' + (cur && WATER_CUPS.indexOf(cur) < 0 ? "" : " hidden") + '><span>גודל אחר</span><span class="fld"><input id="wCupMl" type="number" inputmode="numeric" min="50" max="2000" step="10" placeholder="300"' + (cur && WATER_CUPS.indexOf(cur) < 0 ? ' value="' + cur + '"' : "") + '><span>מ״ל</span></span></div></div>' +
-      '<button class="btn pri" data-act="savecup">שמירה</button>', "water");
+      '<button class="btn pri" data-act="savecup">שמירת הגודל</button>', "water wsize");
+  }
+  function applyCupSize(ml, then) {
+    ui.waterThen = null;
+    toast("גודל הכוס נשמר: " + fmt(ml) + " מ״ל");
+    if (then === "log") { closeSheet(); logCup(); return; }
+    if (then === "keep") { closeSheet(); fabPaint(); return; }
+    openWater(); fabPaint();
   }
   function ensureCup(then) {
     if ((S.waterPrefs().cupMl || 0) >= 50) {
@@ -434,7 +442,7 @@
   function logCup() {
     var ml = S.waterPrefs().cupMl || 250;
     var log = S.addWater(ml);
-    toast("נרשמה כוס · " + waterFmt(ml) + " מ״ל", "ביטול", function () {
+    toast("נרשמה כוס · " + fmt(ml) + " מ״ל", "ביטול", function () {
       if (log) S.undoWater(log.id);
       if (needHomePaint()) renderHome();
       if ($sheet.querySelector(".water")) openWater();
@@ -1281,8 +1289,8 @@
   }
 
   // ---------- values database ----------
-  var DB_CATS = [["all", "הכל"], ["dishes", "★ מנות"], ["protein", "חלבון"], ["carb", "פחמימה"], ["fat", "שומן"], ["vegetable", "ירקות"], ["fruit", "פירות"], ["other", "אחר"], ["mine", "שלי"]];
-  var CAT_IC = { protein: "🥚", carb: "🍞", fat: "🫒", vegetable: "🥒", fruit: "🍎", other: "🥫" };
+  var DB_CATS = [["dishes", "★ מנות"], ["protein", "חלבון"], ["carb", "פחמימה"], ["fat", "שומן"], ["sauce", "רטבים"], ["vegetable", "ירקות"], ["fruit", "פירות"], ["other", "אחר"], ["mine", "שלי"]];
+  var CAT_IC = { protein: "🥚", carb: "🍞", fat: "🫒", vegetable: "🥒", fruit: "🍎", sauce: "🫙", other: "🥫" };
   function dbRow(i) {
     var tags = (i.est ? '<span class="tag est">הערכה</span>' : "") + (i.custom ? '<span class="tag mine">שלי</span>' : "") + (i.edited ? '<span class="tag ed">ערכתי</span>' : "");
     var pu = i.unit ? " · " + esc(cleanUnit(i.unit.name_he)) + " = " + n(Math.round(valsFor(i, i.unit.grams).kcal)) : "";
@@ -1295,6 +1303,17 @@
     return '<button class="r4 off dbr dbdish" data-editdish="' + d.id + '" aria-label="עריכת המנה ' + esc(d.name) + '" title="' + its.length + ' מרכיבים"><span class="dthumb">' + thumb(d) + '</span><div class="rt"><b class="nm">' + esc(d.name) + '</b><span class="bs">' + sub + "</span></div>" + big(v, false) + ICON.chevL + "</button>";
   }
   function dbDishes(q) { return byUse(S.dishes().filter(function (d) { return !q || d.name.toLowerCase().indexOf(q) >= 0 || d.items.some(function (i) { return ING[i.ingId] && ING[i.ingId].name.toLowerCase().indexOf(q) >= 0; }); }), function (d) { return "dish:" + d.id; }); }
+  function dbOrdered(list) {
+    var sink = S.dbSink(), rank = {};
+    sink.forEach(function (id, i) { rank[id] = i; });
+    return list.slice().sort(function (a, b) {
+      var as = Object.prototype.hasOwnProperty.call(rank, a.id), bs = Object.prototype.hasOwnProperty.call(rank, b.id);
+      if (as && bs) return rank[a.id] - rank[b.id];
+      if (as) return 1;
+      if (bs) return -1;
+      return 0;
+    });
+  }
   function dbListHTML() {
     var q = ui.dbQ.trim().toLowerCase(), c = ui.dbCat;
     var add = '<button class="addcustom" data-act="custom">＋ הוספת מרכיב משלי</button>';
@@ -1303,15 +1322,18 @@
       if (!ds.length) return '<div class="listmsg">' + (q ? 'לא נמצאה מנה בשם "' + esc(ui.dbQ.trim()) + '"' : "עוד אין מנות שמורות. בונים ארוחה ושומרים אותה עם 🔖") + "</div>";
       return '<div class="dv">★ מנות שמורות · ' + n(ds.length) + " · ערכים למנה</div>" + ds.map(dbDishRow).join("");
     }
-    var list = ING_LIST.filter(function (i) { return (c === "all" || (c === "mine" ? i.custom : i.cat === c)) && (!q || i.name.toLowerCase().indexOf(q) >= 0); });
+    var list = dbOrdered(ING_LIST.filter(function (i) { return (c === "all" || (c === "mine" ? i.custom : i.cat === c)) && (!q || i.name.toLowerCase().indexOf(q) >= 0); }));
     var dl = c === "all" ? dbDishes(q) : [], dh = dl.length ? '<div class="dv star">★ מנות שמורות · ' + n(dl.length) + "</div>" + dl.map(dbDishRow).join("") : "";
     if (!list.length && !dl.length) return '<div class="listmsg">' + (q ? 'לא נמצא מרכיב בשם "' + esc(ui.dbQ.trim()) + '"' : c === "mine" ? "עוד לא הוספת מרכיבים משלך" : "אין מרכיבים") + "</div>" + add;
-    if (c === "all" && !q) return dh + Object.keys(CAT_LABEL).map(function (k) { var g = list.filter(function (i) { return i.cat === k; }); return g.length ? '<div class="dv">' + CAT_LABEL[k] + " · " + n(g.length) + "</div>" + g.map(dbRow).join("") : ""; }).join("") + add;
+    if (c === "all" && !q) return dh + Object.keys(CAT_LABEL).map(function (k) { var g = dbOrdered(list.filter(function (i) { return i.cat === k; })); return g.length ? '<div class="dv">' + CAT_LABEL[k] + " · " + n(g.length) + "</div>" + g.map(dbRow).join("") : ""; }).join("") + add;
     return dh + (list.length ? '<div class="dv">' + n(list.length) + " " + (dl.length ? "מרכיבים" : "תוצאות") + "</div>" + list.map(dbRow).join("") : "") + add;
   }
   function dbSeg() { return DB_CATS.map(function (c) { return '<button class="' + (c[0] === ui.dbCat ? "on" : "") + '" data-dbcat="' + c[0] + '"' + (c[0] === "saved" ? ' aria-label="מנות שמורות" title="מנות שמורות" ' : "") + ">" + c[1] + "</button>"; }).join(""); }
   function renderDB() {
-    $app.innerHTML = '<div class="set dbp"><button class="hdadd" data-act="custom" aria-label="הוספת מוצר חדש">＋ הוספה</button>' + pageHead("מאגר ערכים", n(ING_LIST.length) + " מרכיבים" + (S.dishes().length ? " · " + n(S.dishes().length) + " מנות ★" : "") + " · ערכים ל־100 ג׳ וליחידה") +
+    if (!DB_CATS.some(function (c) { return c[0] === ui.dbCat; })) ui.dbCat = DB_CATS[0][0];
+    $app.innerHTML = '<div class="set dbp"><div class="phd"><button class="back" data-act="home">→ חזרה</button>' +
+      '<div class="phrow"><h1>מאגר ערכים</h1><button class="hdadd" data-act="custom" aria-label="הוספת מוצר חדש">＋ הוספה</button></div></div>' +
+      '<p class="lead">' + n(ING_LIST.length) + " מרכיבים" + (S.dishes().length ? " · " + n(S.dishes().length) + " מנות ★" : "") + " · ערכים ל־100 ג׳ וליחידה</p>" +
       '<div class="search"><span class="ic">' + ICON.search + '</span><input id="dbq" type="search" placeholder="חיפוש מרכיב או מנה, למשל: טופו" value="' + esc(ui.dbQ) + '" autocomplete="off"><button class="clr" data-act="dbclear" aria-label="ניקוי"' + (ui.dbQ ? "" : " hidden") + ">✕</button></div>" +
       '<div class="seg" id="dbseg">' + dbSeg() + '</div><div class="dblist" id="dblist">' + dbListHTML() + "</div></div>";
     hydrate($app);
@@ -1370,7 +1392,10 @@
       (more ? '<div class="gt" style="padding:14px 4px 6px">יחידות נוספות</div>' + more : "") +
       '<button class="btn sec2" data-act="editing" data-id="' + i.id + '">✏️ עריכת הערכים</button>' +
       (i.edited ? '<button class="linkbtn" data-act="resetinge" data-id="' + i.id + '">חזרה לערכים המקוריים של אקי</button>' : "") +
-      (i.custom ? '<button class="btn danger" data-act="delcustom" data-id="' + i.id + '">מחיקת המרכיב</button>' : ""), "ing");
+      (i.custom ? '<button class="btn danger" data-act="delcustom" data-id="' + i.id + '">מחיקת המרכיב</button>' : "") +
+      (S.isSink(i.id)
+        ? '<button class="linkbtn" data-act="dbunsink" data-id="' + i.id + '">החזרה למקום הרגיל ברשימה</button>'
+        : '<button class="linkbtn" data-act="dbsink" data-id="' + i.id + '">העברה לתחתית הרשימה</button>'), "ing");
   }
 
   // ---------- events ----------
@@ -1478,13 +1503,19 @@
           logCup(); return;
         case "watercup":
           S.setWaterPrefs({ cupMl: parseInt(el.getAttribute("data-ml"), 10) });
-          if (ui.waterThen === "log") { ui.waterThen = "open"; logCup(); if ($sheet.querySelector(".water")) openWater(); }
-          else if ($sheet.querySelector(".water")) { if ($sheet.querySelector(".water.cups") || $sheet.querySelector("#wcustom")) { /* cup-size sheet: just mark */ document.querySelectorAll(".wcups button").forEach(function (b) { b.classList.toggle("on", b === el); }); var cx = document.getElementById("wcustom"); if (cx) cx.hidden = true; }
-            else openWater(); }
+          applyCupSize(S.waterPrefs().cupMl, ui.waterThen);
           return;
         case "watercupx":
-          var cx2 = document.getElementById("wcustom"); if (cx2) { cx2.hidden = false; document.querySelectorAll(".wcups button").forEach(function (b) { b.classList.toggle("on", b.getAttribute("data-act") === "watercupx"); }); var inp = document.getElementById("wCupMl"); if (inp) inp.focus(); }
-          else sheetCupSize(ui.waterThen || "open");
+          // The tracker sheet also has a hidden #wcustom; open the dedicated size sheet so a custom size can actually be saved.
+          if ($sheet.querySelector("[data-act=wateradd]") || !$sheet.querySelector(".wsize")) {
+            sheetCupSize(ui.waterThen || "open");
+          }
+          var cx2 = document.getElementById("wcustom");
+          if (cx2) {
+            cx2.hidden = false;
+            document.querySelectorAll(".wcups button").forEach(function (b) { b.classList.toggle("on", b.getAttribute("data-act") === "watercupx"); });
+            var inp = document.getElementById("wCupMl"); if (inp) inp.focus();
+          }
           return;
         case "watercupedit": sheetCupSize("open"); return;
         case "savecup":
@@ -1494,10 +1525,7 @@
           else mlc = parseInt(((document.getElementById("wCupMl") || {}).value || "0"), 10);
           if (!(mlc >= 50 && mlc <= 2000)) { toast("צריך גודל כוס בין 50 ל־2,000 מ״ל"); return; }
           S.setWaterPrefs({ cupMl: mlc });
-          var then = ui.waterThen || "open"; ui.waterThen = null;
-          if (then === "log") { closeSheet(); logCup(); }
-          else if (then === "keep") closeSheet();
-          else openWater();
+          applyCupSize(mlc, ui.waterThen);
           return;
         case "waterundo":
           var logs = S.water().logs; if (!logs.length) return;
@@ -1537,6 +1565,16 @@
           toast("נרשמה שקילה: " + kg(wv) + " ק״ג"); return;
         case "dbclear": ui.dbQ = ""; renderDB(); return;
         case "delcustom": if (!arm(el, "cus" + el.getAttribute("data-id"))) return; S.deleteCustom(el.getAttribute("data-id")); loadIngredients(); closeSheet(); renderDB(); toast("המרכיב נמחק"); return;
+        case "dbsink": {
+          var sid = el.getAttribute("data-id"); S.sinkIng(sid); closeSheet();
+          if (location.hash.indexOf("#/db") === 0) { renderDB(); var row = document.querySelector('[data-ing="' + sid + '"]'); if (row) row.scrollIntoView({ block: "center", behavior: "smooth" }); }
+          toast("הועבר לתחתית הרשימה"); return;
+        }
+        case "dbunsink": {
+          var uid = el.getAttribute("data-id"); S.unsinkIng(uid); closeSheet();
+          if (location.hash.indexOf("#/db") === 0) renderDB();
+          toast("חזר למקום הרגיל ברשימה"); return;
+        }
         case "saveprofile":
           S.setProfile({ name: document.getElementById("pName").value.trim() || S.profile().name, height: parseFloat(document.getElementById("pH").value) || 0, age: parseInt(document.getElementById("pA").value, 10) || 0 });
           closeSheet(); renderSettings(); toast("הפרופיל נשמר"); return;
