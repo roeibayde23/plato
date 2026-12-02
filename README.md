@@ -24,6 +24,7 @@ Static PWA (vanilla JS, no build). Hebrew RTL, iPhone-first.
     python3 test/v17.py http://127.0.0.1:8781/         # v17: water FAB glass emoji, fireworks when a cup is logged
     python3 test/v18.py http://127.0.0.1:8781/         # v18: sauces category, cup-size save, hide water FAB in builder, DB title-row add, move to bottom
     python3 test/v19.py http://127.0.0.1:8781/         # v19: drop הכל in the values DB; רטבים before ירקות/פירות
+    python3 test/v20.py http://127.0.0.1:8781/         # v20: move an ingredient to another category from עריכת ערכים
     (cd supabase/functions/plato-label && deno test --allow-net --allow-env label_test.ts)   # plato-label function unit tests (fake Gemini + fake auth)
     PLATO_E2E_FILE=creds.json python3 test/v8_real.py  # real Supabase e2e with a throwaway, pre-confirmed account (OTP calls stubbed, no mail sent; delete it afterwards)
 Screenshots go to `shots/`.
@@ -77,3 +78,8 @@ Without the secret it answers `503 {"error":"not_configured"}` and the app says 
 ## Values DB tabs (v19)
 - The **הכל** tab is removed from מאגר ערכים. The screen opens on the first tab, **★ מנות**. Search filters the selected tab only (there is no combined all-categories list any more).
 - **רטבים** now sits before **ירקות** and **פירות**, in the values DB, the meal-builder tabs, and the custom-ingredient category list. The meal builder never had an הכל tab; only the order changed there. The builder still opens on חלבון.
+
+
+## Move an ingredient to another category (v20)
+- The **עריכת ערכים** sheet has a **קטגוריה** dropdown (חלבון, פחמימה, שומן, רטבים, ירקות, פירות, אחר), preselected with the current category, in the same row style as the other fields. Saving puts the item in that tab in מאגר ערכים and in the meal picker.
+- Built-in items store the new category on the existing `overrides` record (`overrides[id].category`); **חזרה לערכים המקוריים של אקי** also restores the original category. Custom items update `category` on the existing custom record. No new CASA tables.

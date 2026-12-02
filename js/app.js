@@ -91,7 +91,7 @@
     }
     var unit = null;
     for (var k = 0; k < units.length; k++) if (!BAD_UNIT.test(units[k].name_he)) { unit = units[k]; break; }
-    var cat = i.category;
+    var cat = (ov && ov.category && CAT_LABEL[ov.category]) ? ov.category : i.category;
     // v16: a custom "ערכים משלי" ingredient is one portion (the values he typed), not per 100 g
     if (i.portion && i.per_portion) {
       var pp = i.per_portion;
@@ -1342,8 +1342,11 @@
   function sheetEditIng(id) {
     var i = ING[id]; if (!i) return;
     var u = i.unit, f = function (fid, l, v, unit) { return '<div class="frow"><span>' + l + '</span><span class="fld"><input id="' + fid + '" type="number" inputmode="decimal" min="0" step="any" value="' + (v == null ? "" : Math.round(v * 10) / 10) + '">' + (unit ? "<span>" + unit + "</span>" : "") + "</span></div>"; };
+    var catOpts = Object.keys(CAT_LABEL).map(function (k) { return '<option value="' + k + '"' + (k === i.cat ? " selected" : "") + ">" + CAT_LABEL[k] + "</option>"; }).join("");
+    var catRow = '<div class="frow"><span>קטגוריה</span><span class="fld wide"><select id="eCat" aria-label="קטגוריה" style="text-align:right">' + catOpts + "</select></span></div>";
     openSheet(head("עריכת ערכים", "✏️") + '<p class="nmdate">' + esc(i.name) + (i.custom ? "" : " · ערך מקורי של אקי נשמר, אפשר לחזור אליו") + "</p>" +
       '<div class="sh-body">' + (i.custom ? '<div class="frow"><span>שם</span><span class="fld wide"><input id="eName" type="text" maxlength="40" value="' + esc(i.name) + '" style="text-align:right"></span></div>' : "") +
+      catRow +
       (i.portion
         ? f("eK", "קלוריות לפורציה", i.p.kcal, "") + f("eP", "חלבון לפורציה", i.p.protein, "ג׳") + f("eC", "פחמימה לפורציה", i.p.carbs, "ג׳") + f("eF", "שומן לפורציה", i.p.fat, "ג׳")
         : f("eK", "קלוריות ל־100 ג׳", i.p.kcal, "") + f("eP", "חלבון ל־100 ג׳", i.p.protein, "ג׳") + f("eC", "פחמימה ל־100 ג׳", i.p.carbs, "ג׳") + f("eF", "שומן ל־100 ג׳", i.p.fat, "ג׳") +
@@ -1357,28 +1360,38 @@
     var p100 = { kcal: num("eK"), protein: num("eP"), carbs: num("eC"), fat: num("eF") };
     if (p100.kcal === null) { toast(i.portion ? "צריך קלוריות לפורציה" : "צריך קלוריות ל־100 ג׳"); return; }
     ["protein", "carbs", "fat"].forEach(function (k) { if (p100[k] === null) p100[k] = 0; });
+    var catEl = document.getElementById("eCat"), cat = (catEl && CAT_LABEL[catEl.value]) ? catEl.value : i.cat;
+    var catChanged = cat !== i.cat;
     if (i.custom && i.portion) {
       var nm0 = (document.getElementById("eName").value || "").trim() || i.name;
-      S.updateCustom(id, { name_he: nm0, portion: true, per_portion: p100 });
-      loadIngredients();
-      if (location.hash.indexOf("#/db") === 0) refreshDB(); else if (draft && location.hash.indexOf("#/build") === 0) refreshBuild();
-      sheetIng(id); toast("הערכים עודכנו: " + ING[id].name.split(",")[0]); return;
+      S.updateCustom(id, { name_he: nm0, portion: true, per_portion: p100, category: cat });
+      afterSaveIng(id, catChanged, cat); return;
     }
     var un = ((document.getElementById("eU") || {}).value || "").trim(), ug = num("eUG");
     var origUnit = i.unit ? cleanUnit(i.unit.name_he) : "", unit = un && ug > 0 ? { name_he: un === origUnit && i.unit ? i.unit.name_he : un, grams: ug } : null;
     if (i.custom) {
       var nm = (document.getElementById("eName").value || "").trim() || i.name;
       var rest = (i.orig.units || []).filter(function (x) { return !i.unit || x.name_he !== i.unit.name_he; });
-      S.updateCustom(id, { name_he: nm, per_100g: p100, units: unit ? [unit].concat(rest) : rest });
+      S.updateCustom(id, { name_he: nm, per_100g: p100, units: unit ? [unit].concat(rest) : rest, category: cat });
     } else {
       var o = { per_100g: p100 };
       if (!(i.unit && unit && unit.name_he === i.unit.name_he && unit.grams === i.unit.grams) && !(!i.unit && !unit)) o.unit = unit;
       var prev = S.overrides()[id]; if (prev && prev.unit !== undefined && o.unit === undefined) o.unit = prev.unit;
+      if (cat !== (i.orig && i.orig.category)) o.category = cat;
       S.setOverride(id, o);
     }
+    afterSaveIng(id, catChanged, cat);
+  }
+  function afterSaveIng(id, catChanged, cat) {
     loadIngredients();
-    if (location.hash.indexOf("#/db") === 0) refreshDB(); else if (draft && location.hash.indexOf("#/build") === 0) refreshBuild();
-    sheetIng(id); toast("הערכים עודכנו: " + ING[id].name.split(",")[0]);
+    if (location.hash.indexOf("#/db") === 0) {
+      ui.dbCat = ING[id].cat; ui.dbQ = "";
+      renderDB();
+    } else if (draft && location.hash.indexOf("#/build") === 0) refreshBuild();
+    sheetIng(id);
+    var msg = "הערכים עודכנו: " + ING[id].name.split(",")[0];
+    if (catChanged) msg += " · הועבר ל" + (CAT_LABEL[cat] || cat);
+    toast(msg);
   }
   function sheetIng(id) {
     var i = ING[id]; if (!i) return;
