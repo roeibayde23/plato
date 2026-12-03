@@ -369,24 +369,13 @@
   var fab = { el: null, idle: null, autoClose: null, lastKey: "" };
   function tipNow() { var t = S.day().totals, g = S.goal(), h = new Date().getHours(); return { cat: tipFor(t, g, h), band: h < 11 ? "m" : h < 16 ? "d" : h < 20 ? "e" : "n", meals: S.day().meals.length }; }
   function tipKey(x) { return S.dateKey() + "|" + x.cat + "|" + x.band + "|" + x.meals; }
+  // v22: water tracking is hidden in the UI (code + Store data kept, so it can come back).
+  // The same floating button now opens מאגר ערכים.
   function fabInit() {
-    var d = document.createElement("div"); d.id = "tipfab"; d.className = "waterfab out";
-    d.innerHTML = '<button class="fab wfab" data-act="waterfab" aria-label="שתיית מים">' +
-      '<svg class="wfr" viewBox="0 0 52 52" aria-hidden="true"><circle cx="26" cy="26" r="23" fill="none" stroke="rgba(74,138,168,.22)" stroke-width="3"/>' +
-      '<circle class="wfa" cx="26" cy="26" r="23" fill="none" stroke="#4A8AA8" stroke-width="3" stroke-linecap="round" transform="rotate(-90 26 26)"/></svg>' +
-      '<span class="wdrop emoji" aria-hidden="true">🥛</span></button>';
+    var d = document.createElement("div"); d.id = "tipfab"; d.className = "dbfab out";
+    d.innerHTML = '<button class="fab" data-act="dbfab" aria-label="מאגר ערכים"><span class="emoji" aria-hidden="true">📖</span></button>';
     document.body.appendChild(d); fab.el = d;
     new MutationObserver(function () { document.body.classList.toggle("sheet-open", $sheet.children.length > 0); }).observe($sheet, { childList: true });
-    var hold = 0;
-    d.addEventListener("pointerdown", function (e) {
-      if (!e.target.closest("[data-act=waterfab]")) return;
-      clearTimeout(hold);
-      hold = setTimeout(function () { hold = 0; fab.held = true; sheetCupSize("keep"); }, 550);
-    });
-    ["pointerup", "pointercancel", "pointerleave"].forEach(function (ev) {
-      d.addEventListener(ev, function () { clearTimeout(hold); hold = 0; });
-    });
-    fabPaint();
   }
   function fabPlace() {
     if (!fab.el) return;
@@ -397,13 +386,7 @@
     document.body.classList.toggle("sum-open", b && !!draft && !!draft.open);
     fabPaint();
   }
-  function fabPaint() {
-    if (!fab.el) return;
-    var circ = 2 * Math.PI * 23, pct = waterPct();
-    var a = fab.el.querySelector(".wfa");
-    if (a) a.style.strokeDasharray = (pct * circ).toFixed(1) + " " + circ.toFixed(1);
-    fab.el.classList.toggle("met", pct >= 1);
-  }
+  function fabPaint() { /* v22: water ring hidden; function kept so water callers still work if the UI is restored */ }
   function fabCheer() { /* v16: the tip popup is gone; meal-save already toasts + celebrates */ }
 
   // ---------- v16: water (idea B — cup sizes + daily glasses grid) ----------
@@ -901,7 +884,7 @@
       '<button type="button" role="tab" data-act="cmode" data-mode="own" class="' + (mode === "own" ? "on" : "") + '" aria-selected="' + (mode === "own") + '">ערכים משלי</button></div>' +
       '<div class="sh-body"><div class="frow"><span>שם</span><span class="fld wide"><input id="cName" type="text" maxlength="40" placeholder="שם המרכיב" style="text-align:right"></span></div>' +
       '<div class="frow"><span>קטגוריה</span><span class="fld wide"><select id="cCat">' + opts + "</select></span></div>" +
-      '<div id="cP100"' + (mode === "p100" ? "" : " hidden") + '><div class="lscan" id="lscan"><button class="btn sm2 lsbtn" data-act="scanlabel" type="button">' + ICON.camera + ' צלם תווית</button><span class="lsnote" id="lsnote">צילום של טבלת הערכים התזונתיים ימלא את השדות</span><input type="file" accept="image/*" id="labelFile" hidden></div>' +
+      '<div id="cP100"' + (mode === "p100" ? "" : " hidden") + '>' + scanBox() +
       f("cK", "קלוריות ל־100 ג׳", "") + f("cP", "חלבון ל־100 ג׳", "ג׳") + f("cC", "פחמימה ל־100 ג׳", "ג׳") + f("cF", "שומן ל־100 ג׳", "ג׳") +
       '<div class="frow"><span>יחידה (רשות)</span><span class="fld"><input id="cU" type="text" maxlength="14" placeholder="פרוסה" style="text-align:right"></span></div>' +
       f("cUG", "משקל יחידה", "ג׳") + "</div>" +
@@ -973,6 +956,11 @@
     img.onerror = function () { URL.revokeObjectURL(url); cb(null); };
     img.src = url;
   }
+  // v21: the scan box (add + edit sheets): 📷 button, thumbnail of the photo, status note. The file input has no `capture`, so iOS offers camera / photo library / files.
+  function scanBox() {
+    return '<div class="lscan" id="lscan"><button class="btn sm2 lsbtn" data-act="scanlabel" type="button"><span class="emoji">📷</span> סרוק תווית</button>' +
+      '<img class="lsimg" id="lsimg" alt="" hidden><span class="lsnote" id="lsnote">צלמו או בחרו מהגלריה את טבלת הערכים התזונתיים, והשדות יתמלאו</span><input type="file" accept="image/*" id="labelFile" hidden></div>';
+  }
   var LABEL_ERR = {
     signin: "סריקת תווית עובדת כשמחוברים לחשבון (תפריט ← חשבון). בינתיים אפשר למלא ידנית",
     not_signed_in: "צריך להתחבר מחדש לחשבון כדי לסרוק תווית",
@@ -990,27 +978,32 @@
   };
   function labelState(state, msg) {
     var b = document.querySelector('[data-act="scanlabel"]'), nt = document.getElementById("lsnote"), box = document.getElementById("lscan"); if (!b || !nt) return;
-    b.disabled = state === "busy"; b.innerHTML = state === "busy" ? '<span class="spin"></span> קורא את התווית…' : ICON.camera + (state === "done" ? " צילום מחדש" : " צלם תווית");
-    box.className = "lscan" + (state === "err" ? " err" : state === "done" ? " done" : "");
-    nt.textContent = msg || "צילום של טבלת הערכים התזונתיים ימלא את השדות";
+    b.disabled = state === "busy";
+    if (state === "busy") { b.innerHTML = '<span class="spin"></span> קורא…'; b.removeAttribute("aria-label"); b.removeAttribute("title"); b.classList.remove("icon"); }
+    else if (state === "done") { b.innerHTML = '<span class="emoji" aria-hidden="true">📷🔄</span>'; b.setAttribute("aria-label", "סרוק תווית שוב"); b.setAttribute("title", "סרוק תווית שוב"); b.classList.add("icon"); }
+    else { b.innerHTML = '<span class="emoji">📷</span> סרוק תווית'; b.removeAttribute("aria-label"); b.removeAttribute("title"); b.classList.remove("icon"); }
+    box.className = "lscan" + (state === "busy" ? " busy" : state === "err" ? " err" : state === "done" ? " done" : "");
+    nt.textContent = msg || (state === "busy" ? "קורא את התווית… כמה שניות" : "צלמו או בחרו מהגלריה את טבלת הערכים התזונתיים, והשדות יתמלאו");
   }
   function labelScan(file) {
+    var pre = document.getElementById("cK") ? "c" : document.getElementById("eK") ? "e" : "";   // add sheet (c…) or edit sheet (e…)
+    if (!pre) return;
     labelState("busy");
     labelImage(file, 1600, function (d) {
       if (!d) { labelState("err", "לא הצלחתי לקרוא את התמונה"); return; }
+      var th = document.getElementById("lsimg"); if (th) { th.src = d; th.hidden = false; }
       if (!window.Cloud) { labelState("err", LABEL_ERR.network); return; }
       Cloud.scanLabel(d).then(function (r) {
-        if (!document.getElementById("cK")) return;   // sheet closed meanwhile
+        if (!document.getElementById(pre + "K")) return;   // sheet closed meanwhile
         var put = function (id, v) { var el = document.getElementById(id); if (!el || v == null) return; el.value = v; el.classList.add("fromlabel"); };
-        put("cK", r.per100.kcal); put("cP", r.per100.protein); put("cC", r.per100.carbs); put("cF", r.per100.fat);
-        if (r.unit) { put("cU", cleanUnit(r.unit.name)); put("cUG", r.unit.grams); }
-        var nm = document.getElementById("cName"); if (nm && !nm.value.trim() && r.name) { nm.value = r.name; nm.classList.add("fromlabel"); }
-        labelState("done", "✓ מולא מהתווית" + (r.basis === "serving" ? " (חושב ל־100 ג׳ מתוך מנה)" : "") + (r.check ? " · שווה לבדוק: הקלוריות לא מסתדרות עם המאקרו" : " · כדאי לעבור על המספרים") + ", לתת שם ולשמור");
+        put(pre + "K", r.per100.kcal); put(pre + "P", r.per100.protein); put(pre + "C", r.per100.carbs); put(pre + "F", r.per100.fat);
+        if (r.unit) { put(pre + "U", cleanUnit(r.unit.name)); put(pre + "UG", r.unit.grams); }
+        var nm = document.getElementById(pre + "Name"); if (nm && !nm.value.trim() && r.name) { nm.value = r.name; nm.classList.add("fromlabel"); }
+        labelState("done", "✓ מולא מהתווית" + (r.basis === "serving" ? " (חושב ל־100 ג׳ מתוך מנה)" : "") + (r.check ? " · שווה לבדוק: הקלוריות לא מסתדרות עם המאקרו" : " · כדאי לעבור על המספרים") + (pre === "c" ? ", לתת שם ולשמור" : " ולשמור"));
         if (nm && !nm.value.trim()) nm.focus();
       }).catch(function (e) {
         var code = (e && e.code) || "upstream";
         labelState("err", LABEL_ERR[code] || LABEL_ERR.upstream);
-        if (code === "signin" || code === "not_signed_in") { var b = document.querySelector('[data-act="scanlabel"]'); if (b) b.innerHTML = ICON.camera + " צלם תווית"; }
       });
     });
   }
@@ -1345,7 +1338,7 @@
     var catOpts = Object.keys(CAT_LABEL).map(function (k) { return '<option value="' + k + '"' + (k === i.cat ? " selected" : "") + ">" + CAT_LABEL[k] + "</option>"; }).join("");
     var catRow = '<div class="frow"><span>קטגוריה</span><span class="fld wide"><select id="eCat" aria-label="קטגוריה" style="text-align:right">' + catOpts + "</select></span></div>";
     openSheet(head("עריכת ערכים", "✏️") + '<p class="nmdate">' + esc(i.name) + (i.custom ? "" : " · ערך מקורי של אקי נשמר, אפשר לחזור אליו") + "</p>" +
-      '<div class="sh-body">' + (i.custom ? '<div class="frow"><span>שם</span><span class="fld wide"><input id="eName" type="text" maxlength="40" value="' + esc(i.name) + '" style="text-align:right"></span></div>' : "") +
+      '<div class="sh-body">' + (i.portion ? "" : scanBox()) + (i.custom ? '<div class="frow"><span>שם</span><span class="fld wide"><input id="eName" type="text" maxlength="40" value="' + esc(i.name) + '" style="text-align:right"></span></div>' : "") +
       catRow +
       (i.portion
         ? f("eK", "קלוריות לפורציה", i.p.kcal, "") + f("eP", "חלבון לפורציה", i.p.protein, "ג׳") + f("eC", "פחמימה לפורציה", i.p.carbs, "ג׳") + f("eF", "שומן לפורציה", i.p.fat, "ג׳")
@@ -1507,9 +1500,9 @@
         case "fixcancel": var fi = document.getElementById("fixIn"); if (fi) fi.value = ""; ui.fixAdding = false; renderSettings(); return;
         case "menu": openMenu(); return;
         case "goals": closeSheet(); sheetGoal(); return;
-        case "waterfab":
-          if (fab.held) { fab.held = false; return; }
-          ensureCup("open");
+        case "dbfab":
+          go("#/db"); return;
+        case "waterfab":   // v22: water UI is hidden; handler kept for a later restore
           return;
         case "wateradd":
           if ((S.waterPrefs().cupMl || 0) < 50) { sheetCupSize("log"); return; }

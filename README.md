@@ -25,6 +25,8 @@ Static PWA (vanilla JS, no build). Hebrew RTL, iPhone-first.
     python3 test/v18.py http://127.0.0.1:8781/         # v18: sauces category, cup-size save, hide water FAB in builder, DB title-row add, move to bottom
     python3 test/v19.py http://127.0.0.1:8781/         # v19: drop הכל in the values DB; רטבים before ירקות/פירות
     python3 test/v20.py http://127.0.0.1:8781/         # v20: move an ingredient to another category from עריכת ערכים
+    python3 test/v21.py http://127.0.0.1:8781/         # v21: 📷 סרוק תווית in the add AND edit sheets (real function code via deno + fake Gemini)
+    python3 test/v22.py http://127.0.0.1:8781/         # v22: floating button opens מאגר ערכים; water tracker hidden (data kept)
     (cd supabase/functions/plato-label && deno test --allow-net --allow-env label_test.ts)   # plato-label function unit tests (fake Gemini + fake auth)
     PLATO_E2E_FILE=creds.json python3 test/v8_real.py  # real Supabase e2e with a throwaway, pre-confirmed account (OTP calls stubbed, no mail sent; delete it afterwards)
 Screenshots go to `shots/`.
@@ -83,3 +85,13 @@ Without the secret it answers `503 {"error":"not_configured"}` and the app says 
 ## Move an ingredient to another category (v20)
 - The **עריכת ערכים** sheet has a **קטגוריה** dropdown (חלבון, פחמימה, שומן, רטבים, ירקות, פירות, אחר), preselected with the current category, in the same row style as the other fields. Saving puts the item in that tab in מאגר ערכים and in the meal picker.
 - Built-in items store the new category on the existing `overrides` record (`overrides[id].category`); **חזרה לערכים המקוריים של אקי** also restores the original category. Custom items update `category` on the existing custom record. No new CASA tables.
+
+## Label scan in both sheets (v21)
+"📷 סרוק תווית" now appears in the add-value sheet **and** in עריכת ערכים (not for per-portion custom items). Camera or photo library (the file input has no `capture`).
+The photo is shrunk (long side 1600 px, JPEG) and sent to the `plato-label` Edge Function; a thumbnail stays in the scan box. Returned kcal/protein/carbs/fat per 100 g (+ unit and name when printed) fill the form fields
+(green highlight); nothing is saved until he reviews, corrects and taps save. In the edit sheet an existing name is never overwritten. Errors (no key on the server, no table in the photo, offline, not signed in…) show a Hebrew note and leave the form untouched.
+The function already deployed in CASA (`plato-label`, v1) is identical to `supabase/functions/plato-label/`; it answers 503 `not_configured` until the secret `PLATO_GEMINI_KEY` is added.
+
+## Values-DB FAB, water hidden (v22)
+The floating water button is hidden. In the same place and style, a 📖 button (no text, `aria-label="מאגר ערכים"`) opens the values database.
+Water tracking is parked: the cup-size sheet, glasses grid and long-press are not reachable from the UI. `Store` water data, prefs, and the water functions in `app.js` are unchanged, so the feature can be turned back on later.
