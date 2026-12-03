@@ -47,6 +47,8 @@ Regenerate the DB file after Aki updates the JSON:
 `supabase/functions/plato-label/` is the Edge Function in the CASA project (PLATO-only, name `plato-label`, `verify_jwt=false` because it checks the user's JWT itself against `/auth/v1/user`).
 It reads the Gemini key from the secret `PLATO_GEMINI_KEY` (optional `PLATO_GEMINI_MODEL`, default `gemini-3.8-flash`, falls back to `gemini-3.5-flash-lite`).
 Without the secret it answers `503 {"error":"not_configured"}` and the app says "סריקת תוויות עוד לא הופעלה". This folder is not copied to GitHub Pages.
+If the default model (`gemini-3.8-flash`) is missing (404) or temporarily unavailable (503 high demand, 5xx, 429), the function retries once with `gemini-3.5-flash-lite`. Both down with 503 → `busy`. This fallback must be deployed with the Edge Function (it is not in the live v1/v2 function yet).
+
 
 
 ## Accounts & welcome flow (v13)
@@ -95,3 +97,6 @@ The function already deployed in CASA (`plato-label`, v1) is identical to `supab
 ## Values-DB FAB, water hidden (v22)
 The floating water button is hidden. In the same place and style, a 📖 button (no text, `aria-label="מאגר ערכים"`) opens the values database.
 Water tracking is parked: the cup-size sheet, glasses grid and long-press are not reachable from the UI. `Store` water data, prefs, and the water functions in `app.js` are unchanged, so the feature can be turned back on later.
+
+## Label scan fallback (v23)
+If Gemini's default model is busy (503) or missing (404), `plato-label` retries once with `gemini-3.5-flash-lite`. The app shows "שירות הסריקה עמוס כרגע…" when both are unavailable.
