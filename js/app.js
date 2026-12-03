@@ -153,8 +153,8 @@
     if (h.indexOf("#/login") === 0) { renderLogin(); window.scrollTo(0, 0); fabPlace(); return; }
     // v13: a new account (no profile, no goals yet) fills in its details + goals before anything else
     if (h.indexOf("#/welcome") === 0 || S.needsOnboard()) { if (!S.needsOnboard() && !ui.onb) { location.replace("#/"); return; } renderWelcome(h === "#/welcome/2" && ui.onb && ui.onb.ok1 ? 2 : 1); window.scrollTo(0, 0); fabPlace(); return; }
-    if (h.indexOf("#/build") === 0) { if (!draft) newDraft(mealByTime()); renderBuild(); }
-    else if (h.indexOf("#/settings") === 0) renderSettings();
+    if (h.indexOf("#/build") === 0) { if (!draft) newDraft(mealByTime()); renderBuild(); if (ui.plate) sheetPlate(); }
+    else if ((ui.plate = null, ui.plateAdding = null, h.indexOf("#/settings") === 0)) renderSettings();
     else if (h.indexOf("#/db") === 0) renderDB();
     else if (h.indexOf("#/weekly") === 0) renderWeekly();
     else if (h.indexOf("#/weight") === 0) renderWeight();
@@ -621,7 +621,7 @@
   function openSheet(html, cls) {
     $sheet.innerHTML = '<div class="sheet-wrap ' + (cls || "") + '"><div class="dim" data-act="close"></div><div class="sheet" role="dialog" aria-modal="true"><div class="grab"></div>' + html + "</div></div>";
   }
-  function closeSheet() { $sheet.innerHTML = ""; }
+  function closeSheet() { $sheet.innerHTML = ""; var pm = document.getElementById("plmodal"); if (pm) pm.remove(); }
   function head(title, ic) { return '<div class="sh-head">' + (ic ? '<span class="tile emoji">' + ic + "</span>" : "") + "<h3>" + title + '</h3><button class="x" data-act="close" aria-label="סגירה">✕</button></div>'; }
 
   function sheetNewMeal(key) {
@@ -632,7 +632,11 @@
     var rows = MEALS.map(function (m) {
       return '<button class="mo' + (m.id === sel ? " sel" : "") + '" data-pick="' + m.id + '" aria-pressed="' + (m.id === sel) + '"><span class="tile emoji ' + m.tone + '">' + m.ic + '</span><span class="st"><b>' + m.id + "</b><small>" + (/^\d/.test(m.hint) ? n(m.hint) : m.hint) + "</small></span>" + (logged[m.id] ? '<span class="lg">✓ ' + n(fmt(logged[m.id])) + " קלוריות</span>" : "") + '<span class="rad"></span></button>';
     }).join("");
-    openSheet(head("איזו ארוחה?") + (past ? '<p class="nmdate">ל' + dayLabel(key) + "</p>" : "") + '<div class="mlist">' + rows + '</div><button class="btn pri" data-act="startbuild">המשך · <span id="goName">' + sel + "</span></button>", "nm");
+    openSheet(head("איזו ארוחה?") + (past ? '<p class="nmdate">ל' + dayLabel(key) + "</p>" : "") + '<div class="mlist">' + rows + '</div>' +
+      // v24: the green button splits in two (RTL: right = 📷 photo, primary · left = ✍️ manual, the old flow)
+      '<p class="gohint">מוסיפים ל<b id="goName">' + sel + '</b> · איך?</p><div class="gorow tri">' +
+      '<button class="btn pri gocam" data-act="startphoto" aria-label="צילום" title="צילום"><span class="emoji" aria-hidden="true">📷</span></button>' +
+      '<button class="btn pri goman" data-act="startbuild" aria-label="ידני" title="ידני"><span class="emoji" aria-hidden="true">✏️</span></button></div>', "nm");
   }
   function sheetMeal(id, key) {
     key = key || S.dateKey();
@@ -847,12 +851,209 @@
     if (draft.fixed && draft.fixed.length) return null; var sg = draftSig(); if (!sg) return null;
     return S.dishes().filter(function (d) { return dishSig(d) === sg; })[0] || null;
   }
+  // ---------- v24: meal from a plate photo ----------
+  // Photo -> plato-plate (Gemini sees his values list, returns only ids + amounts + confidence, maybe one question) -> editable summary -> added to the draft.
+  // Nutrition is always computed here from ING, never taken from the model.
+  var PLATE_ERR = {
+    signin: "זיהוי מצילום עובד כשמחוברים לחשבון (תפריט ← חשבון). בינתיים אפשר לבנות ידנית",
+    not_signed_in: "צריך להתחבר מחדש לחשבון כדי לזהות מצילום",
+    offline: "אין חיבור כרגע. אפשר לבנות ידנית, או לצלם שוב כשיש רשת",
+    network: "לא הצלחתי להגיע לשרת. נסו שוב עוד רגע, או בנו ידנית",
+    not_configured: "זיהוי מצילום עוד לא הופעל בשרת. בינתיים אפשר לבנות ידנית",
+    no_food: "לא זיהיתי אוכל בתמונה. נסו צילום מלמעלה, קרוב ומואר של הצלחת",
+    rate_limited: "יותר מדי צילומים בזמן קצר. נסו שוב בעוד דקה",
+    too_large: "התמונה גדולה מדי. נסו שוב",
+    bad_type: "סוג הקובץ לא נתמך. צלמו תמונה רגילה",
+    bad_request: "משהו השתבש בשליחת התמונה. נסו שוב",
+    bad_key: "יש בעיה במפתח של שירות הזיהוי בשרת",
+    busy: "שירות הזיהוי עמוס כרגע. נסו שוב בעוד דקה, או בנו ידנית",
+    upstream: "שירות הזיהוי לא ענה כרגע. נסו שוב עוד רגע, או בנו ידנית"
+  };
+  var PLATE_LOW = 0.6, PLATE_MAX_Q = 3;
+  function plateCatalog() {
+    return ING_LIST.map(function (i) {
+      return { id: i.id, name: i.name, portion: !!i.portion, units: i.portion ? [] : i.opts.filter(function (o) { return !o.synth; }).map(function (o) { return { name: o.name, g: o.grams }; }) };
+    });
+  }
+  function plateFileInput() {
+    var f = document.getElementById("plateFile");
+    if (!f) { f = document.createElement("input"); f.type = "file"; f.accept = "image/*"; f.id = "plateFile"; f.hidden = true; document.body.appendChild(f); }
+    return f;
+  }
+  // must run inside the tap (iOS only opens the picker from a user gesture)
+  function platePick() {   // no `capture`: iOS offers camera / photo library itself
+    if (!window.Cloud || !Cloud.session()) { ui.plate = { stage: "err", err: "signin", rows: [], unknown: [], hist: [], q: null }; sheetPlate(); return; }
+    var f = plateFileInput(); f.value = ""; f.click();
+  }
+  function modeFor(ing, unit) {
+    if (ing.portion) return "u";
+    if (!unit) return "g";
+    for (var k = 0; k < ing.opts.length; k++) if (ing.opts[k].name === unit) return ing.opts[k].m;
+    return "g";
+  }
+  function plateApply(r, keepAnswered) {
+    var P = ui.plate; if (!P) return;
+    var rows = [];
+    (r.items || []).forEach(function (it) {
+      var ing = ING[it.id]; if (!ing) return;
+      var mode = modeFor(ing, it.unit), qty = it.qty;
+      if (mode === "g" && it.unit) { qty = it.qty; }
+      var old = keepAnswered && P.rows.filter(function (x) { return x.id === it.id && x.touched; })[0];
+      rows.push(old || { id: it.id, mode: mode, qty: qty, conf: it.confidence == null ? 1 : it.confidence });
+    });
+    if (keepAnswered) P.rows.forEach(function (x) { if (x.manual && !rows.some(function (y) { return y.id === x.id; })) rows.push(x); });
+    P.rows = rows;
+    var known = {}; rows.forEach(function (x) { known[ING[x.id].name] = 1; });
+    P.unknown = (r.unknown || []).map(function (u) { return u.name; }).filter(function (nm) { return nm && !known[nm] && P.added.indexOf(nm) < 0; });
+    P.q = P.hist.length >= PLATE_MAX_Q ? null : (r.question || null);
+  }
+  function plateCall() {
+    var P = ui.plate;
+    var prev = P.rows.map(function (x) { var o = optOf(ING[x.id], x.mode); return { id: x.id, unit: o ? o.name : null, qty: x.qty }; });
+    return Cloud.scanPlate(P.img, plateCatalog(), P.hist, prev);
+  }
+  function plateStart(file) {
+    if (!draft) newDraft(mealByTime());
+    if (location.hash.indexOf("#/build") !== 0) go("#/build");
+    ui.plate = { stage: "busy", img: null, rows: [], unknown: [], hist: [], q: null, added: [], search: null };
+    sheetPlate();
+    labelImage(file, 1280, function (d) {
+      var P = ui.plate; if (!P) return;
+      if (!d) { P.stage = "err"; P.err = "bad_type"; sheetPlate(); return; }
+      P.img = d; sheetPlate();
+      if (!window.Cloud) { P.stage = "err"; P.err = "network"; sheetPlate(); return; }
+      plateCall().then(function (r) {
+        if (ui.plate !== P) return;
+        plateApply(r, false); P.stage = "result"; sheetPlate();
+      }).catch(function (e) {
+        if (ui.plate !== P) return;
+        P.stage = "err"; P.err = (e && e.code) || "upstream"; sheetPlate();
+      });
+    });
+  }
+  function plateAnswer(a) {
+    var P = ui.plate; if (!P || !P.q || P.asking) return;
+    a = String(a || "").trim().slice(0, 60); if (!a) return;
+    var q = P.q; P.hist.push({ q: q.text, a: a });
+    // instant local update when the answer is a number about one item
+    var v = parseFloat(a.replace(",", "."));
+    if (q.item_id && isFinite(v) && v >= 0) {
+      var row = P.rows.filter(function (x) { return x.id === q.item_id; })[0];
+      if (row) { if (v === 0) P.rows = P.rows.filter(function (x) { return x !== row; }); else { row.qty = v; row.conf = 1; row.touched = true; } }
+    }
+    P.q = null; P.asking = true; P.qerr = ""; sheetPlate();
+    plateCall().then(function (r) {
+      if (ui.plate !== P) return;
+      P.asking = false; plateApply(r, true); sheetPlate();
+    }).catch(function (e) {
+      if (ui.plate !== P) return;
+      P.asking = false; P.qerr = "לא הצלחתי לעדכן מהשרת (" + (PLATE_ERR[(e && e.code) || "upstream"] || PLATE_ERR.upstream).split(".")[0] + "). אפשר לערוך ידנית למטה"; sheetPlate();
+    });
+  }
+  function plateRowVals(x) { var ing = ING[x.id]; return valsFor(ing, gramsOf(ing, x.mode, x.qty)); }
+  function plateTotHTML() {
+    var t = tot(ui.plate.rows.filter(function (x) { return ING[x.id]; }).map(plateRowVals));
+    return '<div class="pltot"><span class="k"><b class="n">' + fmt(t.kcal) + '</b> קלוריות</span><span class="m">חלבון ' + n(r1(t.protein)) + ' · פחמימה ' + n(r1(t.carbs)) + ' · שומן ' + n(r1(t.fat)) + "</span></div>";
+  }
+  function plateRowsHTML() {
+    var P = ui.plate;
+    var rows = P.rows.filter(function (x) { return ING[x.id]; }).map(function (x, k) {
+      var ing = ING[x.id], v = plateRowVals(x), low = x.conf < PLATE_LOW;
+      var modes = ing.portion ? [] : ing.opts.map(function (o) { return o.m; }).concat(["g"]);
+      return '<div class="plr' + (low ? " low" : "") + '" data-prow="' + k + '"><div class="p1"><b class="nm">' + esc(ing.name) + "</b>" + (low ? '<span class="plq" title="לא בטוח">לא בטוח</span>' : "") +
+        '<span class="kc n">' + fmt(v.kcal) + '</span><button class="rm" data-prm="' + k + '" aria-label="הסרה של ' + esc(ing.name) + '">✕</button></div>' +
+        '<div class="p2"><div class="stp sm"><button data-pq="' + k + '" data-d="-1" aria-label="פחות">−</button><span class="v">' + qtyText(ing, x.mode, x.qty) + '</span><button data-pq="' + k + '" data-d="1" aria-label="עוד">+</button></div>' +
+        (modes.length > 1 ? '<button class="pmode" data-pmode="' + k + '" aria-label="החלפת יחידה">' + (x.mode === "g" ? "גרמים" : esc(cleanUnit(optOf(ing, x.mode).name))) + " ⇄</button>" : "") + "</div></div>";
+    }).join("");
+    return rows || '<p class="plempty">אין פריטים. אפשר להוסיף מהמאגר</p>';
+  }
+  function plateSearchHTML() {
+    var P = ui.plate; if (P.search === null) return '<button class="btn sm2 pladd" data-act="plateaddsearch" type="button">＋ הוספה מהמאגר</button>';
+    var q = P.search.trim(), res = q ? ING_LIST.filter(function (i) { return i.name.indexOf(q) >= 0; }).slice(0, 6) : [];
+    return '<div class="plsearch"><input id="plq" type="search" placeholder="חיפוש במאגר הערכים" value="' + esc(P.search) + '" autocomplete="off">' +
+      '<div class="plres" id="plres">' + res.map(function (i) { return '<button class="plri" data-padd="' + i.id + '">' + esc(i.name) + "</button>"; }).join("") + (q && !res.length ? '<span class="plnone">לא נמצא</span>' : "") + "</div></div>";
+  }
+  function plateViewHTML() {
+    return '<div class="plview">' + ui.plate.rows.filter(function (x) { return ING[x.id]; }).map(function (x) {
+      var ing = ING[x.id], v = plateRowVals(x);
+      return '<div class="plv' + (x.conf < PLATE_LOW ? " low" : "") + '"><span class="q">' + qtyText(ing, x.mode, x.qty) + '</span><span class="nm">' + esc(ing.name) + '</span><span class="kc n">' + fmt(v.kcal) + "</span></div>";
+    }).join("") + "</div>";
+  }
+  function sheetPlate() {
+    var P = ui.plate; if (!P) return;
+    var title = "צילום צלחת · " + (draft ? draft.meal : "");
+    var thumb = P.img ? '<img class="plimg" src="' + P.img + '" alt="התמונה שצולמה">' : "";
+    var mealName = esc(draft ? draft.meal : "ארוחה"), body;
+    if (P.stage === "busy") {
+      body = '<div class="plstat busy">' + thumb + '<p><span class="spin"></span> מזהה את מה שבצלחת… כמה שניות</p></div>';
+    } else if (P.stage === "err") {
+      body = '<div class="plstat err">' + thumb + '<p role="alert">' + esc(PLATE_ERR[P.err] || PLATE_ERR.upstream) + '</p></div>' +
+        '<div class="gorow"><button class="btn pri gocam" data-act="platecam"><span class="emoji" aria-hidden="true">📷</span> צילום חוזר</button><button class="btn pri goman" data-act="plateclose"><span class="emoji" aria-hidden="true">✏️</span> ידני</button></div>';
+    } else {
+      var status = (P.asking ? '<p class="plstatus"><span class="spin"></span> מעדכן לפי התשובה…</p>' : "") + (P.qerr ? '<p class="plqerr">' + esc(P.qerr) + "</p>" : "");
+      var miss = P.unknown.map(function (nm, k) { return '<div class="plmiss"><span class="mi">🔍</span><span class="mn"><b>' + esc(nm) + '</b><small>לא נמצא במאגר</small></span><button class="btn sm2" data-pmiss="' + k + '">＋ הוספה</button></div>'; }).join("");
+      var head2 = '<div class="plhead">' + thumb + '<p>' + (P.rows.length ? (P.edit ? "עריכה: אפשר לתקן כמויות, להסיר ולהוסיף" : "זה מה שזיהיתי בצלחת") : "לא מצאתי במאגר את מה שבתמונה") + "</p></div>";
+      if (P.edit) {
+        body = head2 + status + '<div class="plrows" id="plrows">' + plateRowsHTML() + "</div>" + miss + plateSearchHTML() + '<div id="pltot">' + plateTotHTML() + "</div>" +
+          '<div class="gorow"><button class="btn pri gocam" data-act="plateok"' + (P.rows.length ? "" : " disabled") + ">✓ הוספה ל" + mealName + '</button><button class="btn pri goman alt" data-act="plateview">↩ תקציר</button></div>';
+      } else {
+        body = head2 + status + (P.rows.length ? plateViewHTML() : "") + miss + '<div id="pltot">' + plateTotHTML() + "</div>" +
+          '<div class="gorow"><button class="btn pri gocam" data-act="plateok"' + (P.rows.length ? "" : " disabled") + ">✓ הוספה ל" + mealName + '</button><button class="btn pri goman alt" data-act="plateedit"><span class="emoji" aria-hidden="true">✏️</span> עריכה</button></div>';
+      }
+    }
+    var sh = document.querySelector(".sheet-wrap.plate .sheet"), st = sh ? sh.scrollTop : 0;
+    openSheet(head(title, "📷") + '<div class="plbody">' + body + "</div>", "plate");
+    var sh2 = document.querySelector(".sheet-wrap.plate .sheet"); if (sh2 && sh) sh2.scrollTop = st;
+    plateModal();
+  }
+  // one question at a time, centered popup above the result; closes only by answering or "דלג" (no backdrop / Esc close)
+  function plateModal() {
+    var P = ui.plate, cur = document.getElementById("plmodal"), q = P && P.stage === "result" && P.q;
+    if (!q) { if (cur) cur.remove(); return; }
+    var key = P.hist.length + ":" + q.text;
+    if (cur && cur.getAttribute("data-qk") === key) return;
+    if (cur) cur.remove();
+    var m = document.createElement("div"); m.id = "plmodal"; m.className = "plmodal"; m.setAttribute("data-qk", key);
+    m.innerHTML = '<div class="plcard" role="dialog" aria-modal="true" aria-labelledby="plqt" tabindex="-1"><small class="plqn">שאלה ' + n(P.hist.length + 1) + " מתוך עד " + n(PLATE_MAX_Q) + '</small><h4 id="plqt">' + esc(q.text) + "</h4>" +
+      '<div class="plopts">' + (q.options.length ? q.options : ["כן", "לא"]).map(function (o) { return '<button class="chip" data-pans="' + esc(o) + '">' + esc(o) + "</button>"; }).join("") + "</div>" +
+      '<button class="plskip" data-act="plateskip" type="button">דלג</button></div>';
+    document.body.appendChild(m);
+    var c = m.querySelector(".plcard"); if (c && c.focus) c.focus({ preventScroll: true });
+  }
+  function platePaintRows() {
+    var a = document.getElementById("plrows"), b = document.getElementById("pltot"), ok = document.querySelector('[data-act="plateok"]');
+    if (!a) { sheetPlate(); return; }
+    a.innerHTML = plateRowsHTML(); b.innerHTML = plateTotHTML(); if (ok) ok.disabled = !ui.plate.rows.length;
+  }
+  function plateConfirm() {
+    var P = ui.plate; if (!P || !draft) return;
+    var c = 0;
+    P.rows.forEach(function (x) {
+      var ing = ING[x.id]; if (!ing || !(x.qty > 0)) return;
+      var cur = draft.items[x.id];
+      if (cur && cur.mode === x.mode) setQty(x.id, x.mode, cur.qty + x.qty);
+      else if (cur) setQty(x.id, "g", Math.round(gramsOf(ing, cur.mode, cur.qty) + gramsOf(ing, x.mode, x.qty)));
+      else setQty(x.id, x.mode, x.qty);
+      c++;
+    });
+    ui.plate = null; closeSheet(); draft.open = true;
+    if (location.hash.indexOf("#/build") === 0) renderBuild();
+    toast(c === 1 ? "נוסף פריט אחד מהצילום" : "נוספו " + c + " פריטים מהצילום");
+  }
+
+  function plateBack(id, mode, qty) {
+    if (!ui.plateAdding || !ui.plate) return false;
+    var P = ui.plate, nm = ui.plateAdding; ui.plateAdding = null;
+    P.rows.push({ id: id, mode: mode, qty: qty, conf: 1, manual: true, touched: true });
+    P.added.push(nm); P.unknown = P.unknown.filter(function (x) { return x !== nm; });
+    sheetPlate(); return true;
+  }
   function renderBuild() {
     var info = mealInfo(draft.meal);
     var past = draft.date !== S.dateKey();
     $app.innerHTML = '<div class="build"><div class="top"><div class="tt">' + (draft.editId ? '<span class="ed">עריכה</span>' : "") +
       '<button class="mchg" data-act="changemeal" aria-label="החלפת סוג הארוחה"><h2 id="mealTitle">' + info.title + '</h2><span class="mchgl">החלפה ▾</span></button>' +
-      (past ? '<small class="bdate">' + dayLabel(draft.date) + "</small>" : "") + '</div><button class="x" data-act="cancel" aria-label="סגירה">✕</button></div>' +
+      (past ? '<small class="bdate">' + dayLabel(draft.date) + "</small>" : "") + '</div><div class="tops"><button class="pcam" data-act="platecam" aria-label="צלם צלחת" title="צלם צלחת"><span class="emoji" aria-hidden="true">📷</span></button><button class="x" data-act="cancel" aria-label="סגירה">✕</button></div></div>' +
       '<div class="search"><span class="ic">' + ICON.search + '</span><input id="q" type="search" placeholder="חיפוש מרכיב לפי שם" value="' + esc(draft.q) + '" autocomplete="off">' + '<button class="clr" data-act="clearq" aria-label="ניקוי"' + (draft.q ? "" : " hidden") + '>✕</button>' + "</div>" +
       '<div class="seg" id="seg">' + CATS.map(function (c) { return '<button class="' + (!draft.q && c[0] === draft.tab ? "on" : "") + '" data-tab="' + c[0] + '"' + (c[0] === "saved" ? ' aria-label="מנות שמורות" title="מנות שמורות" ' : "") + ">" + c[1] + "</button>"; }).join("") + "</div>" +
       '<div class="list" id="list">' + listHTML() + "</div>" +
@@ -1415,13 +1616,24 @@
     if ((el = t.closest("[data-act]"))) {
       var a = el.getAttribute("data-act");
       switch (a) {
-        case "close": closeSheet(); return;
+        case "close": if (ui.plateAdding && ui.plate) { ui.plateAdding = null; sheetPlate(); return; } if (ui.plate && document.querySelector(".sheet-wrap.plate")) ui.plate = null; closeSheet(); return;
         case "onbnext": onbNext(); return;
         case "onbback": go("#/welcome/1"); return;
         case "onbdone": onbDone(); return;
         case "settings": go("#/settings"); return;
         case "home": go("#/"); return;
         case "newmeal": sheetNewMeal(); return;
+        case "startphoto":   // v24: 📷 on the meal sheet: draft for the picked meal, open the picker inside this tap, then go to the build screen
+          var sp = document.querySelector(".mo.sel"); newDraft(sp ? sp.getAttribute("data-pick") : mealByTime(), { date: ui.nmDate || S.dateKey() });
+          closeSheet(); ui.plate = null; platePick(); go("#/build"); return;
+        case "platecam": platePick(); return;
+        case "plateedit": if (ui.plate) { ui.plate.edit = true; sheetPlate(); } return;
+        case "plateview": if (ui.plate) { ui.plate.edit = false; ui.plate.search = null; sheetPlate(); } return;
+        case "plateclose": ui.plate = null; closeSheet(); return;
+        case "plateskip": if (ui.plate && ui.plate.q) { ui.plate.hist.push({ q: ui.plate.q.text, a: "לא יודע" }); ui.plate.q = null; sheetPlate(); } return;
+        case "plateans": plateAnswer((document.getElementById("plAns") || {}).value); return;
+        case "plateaddsearch": ui.plate.search = ""; sheetPlate(); var pq = document.getElementById("plq"); if (pq) pq.focus(); return;
+        case "plateok": plateConfirm(); return;
         case "startbuild": var s = document.querySelector(".mo.sel"); newDraft(s ? s.getAttribute("data-pick") : mealByTime(), { date: ui.nmDate || S.dateKey() }); closeSheet(); go("#/build"); return;
         case "cancel": var back = draft && draft.date !== S.dateKey() ? "#/day/" + draft.date : (draft && draft.editId ? "#/" : "#/"); draft = null; go(back); return;
         case "toggle": draft.open = !draft.open; refreshBuild(); return;
@@ -1483,6 +1695,7 @@
             var ok = num("cOK"); if (!cn || !(ok >= 0)) { toast("צריך שם וקלוריות"); return; }
             var c = S.addCustom({ name_he: cn, category: cat, portion: true, per_portion: { kcal: ok, protein: num("cOP") || 0, carbs: num("cOC") || 0, fat: num("cOF") || 0 } });
             loadIngredients(); closeSheet(); toast("נוסף: " + cn);
+            if (plateBack(c.id, "u", 1)) return;
             if (draft && location.hash.indexOf("#/build") === 0) { setQty(c.id, "u", 1); draft.tab = c.category; draft.q = ""; renderBuild(); }
             else if (location.hash.indexOf("#/db") === 0) { ui.dbCat = "mine"; ui.dbQ = ""; renderDB(); }
             return;
@@ -1491,6 +1704,7 @@
           var unitName = ((document.getElementById("cU") || {}).value || "").trim(), ug = num("cUG");
           var c = S.addCustom({ name_he: cn, category: cat, per_100g: { kcal: k, protein: num("cP") || 0, carbs: num("cC") || 0, fat: num("cF") || 0 }, units: unitName && ug > 0 ? [{ name_he: unitName, grams: ug }] : [] });
           loadIngredients(); closeSheet(); toast("נוסף: " + cn);
+          if (plateBack(c.id, ING[c.id] && ING[c.id].defMode === "u" ? "u" : "g", ING[c.id] && ING[c.id].defMode === "u" ? 1 : 100)) return;
           if (draft && location.hash.indexOf("#/build") === 0) { draft.tab = c.category; draft.q = ""; renderBuild(); } else if (location.hash.indexOf("#/db") === 0) { ui.dbCat = c.category; ui.dbQ = ""; renderDB(); }
           return;
         case "delmeal": if (!arm(el, "meal" + el.getAttribute("data-id"))) return; var dk = el.getAttribute("data-key") || S.dateKey(); S.deleteMeal(dk, el.getAttribute("data-id")); closeSheet(); route(); toast("הארוחה נמחקה"); return;
@@ -1605,6 +1819,34 @@
       }
     }
     if ((el = t.closest("[data-setmeal]"))) { if (!draft) return; draft.meal = el.getAttribute("data-setmeal"); closeSheet(); renderBuild(); return; }
+    if (ui.plate && (el = t.closest("[data-pq],[data-prm],[data-pmode],[data-padd],[data-pans],[data-pmiss]"))) {   // v24 plate sheet
+      var P = ui.plate, k = +(el.getAttribute("data-pq") || el.getAttribute("data-prm") || el.getAttribute("data-pmode") || el.getAttribute("data-pmiss") || 0), row = P.rows[k];
+      if (el.hasAttribute("data-pq") && row) {
+        var ing = ING[row.id], d = +el.getAttribute("data-d"), step = row.mode === "g" ? (row.qty >= 100 ? 10 : 5) : (row.qty < 1 || (d < 0 && row.qty <= 1) ? 0.25 : ing.portion ? 0.5 : (optOf(ing, row.mode) && /כף|כפית/.test(optOf(ing, row.mode).short) ? 0.5 : 1));
+        row.qty = Math.round((row.qty + d * step) * 100) / 100; row.touched = true; row.conf = 1;
+        if (row.qty <= 0) P.rows.splice(k, 1);
+        platePaintRows(); return;
+      }
+      if (el.hasAttribute("data-prm") && row) { P.rows.splice(k, 1); platePaintRows(); return; }
+      if (el.hasAttribute("data-pmode") && row) {
+        var ig = ING[row.id], ms = ig.opts.map(function (o) { return o.m; }).concat(["g"]), nx = ms[(ms.indexOf(row.mode) + 1) % ms.length];
+        var g = gramsOf(ig, row.mode, row.qty); row.mode = nx; row.qty = nx === "g" ? Math.max(1, Math.round(g)) : Math.max(0.25, Math.round(g / optOf(ig, nx).grams * 4) / 4); row.touched = true;
+        platePaintRows(); return;
+      }
+      if (el.hasAttribute("data-padd")) {
+        var id = el.getAttribute("data-padd"), ia = ING[id]; if (!ia) return;
+        var ex = P.rows.filter(function (x) { return x.id === id; })[0];
+        if (ex) ex.qty += ex.mode === "g" ? 50 : 1; else P.rows.push({ id: id, mode: ia.defMode === "u" || ia.portion ? "u" : "g", qty: ia.defMode === "u" || ia.portion ? 1 : 100, conf: 1, manual: true, touched: true });
+        P.search = null; sheetPlate(); return;
+      }
+      if (el.hasAttribute("data-pans")) { plateAnswer(el.getAttribute("data-pans")); return; }
+      if (el.hasAttribute("data-pmiss")) {
+        var nm = P.unknown[k]; if (!nm) return;
+        ui.plateAdding = nm; sheetCustom(draft ? draft.tab : "protein");
+        var cn = document.getElementById("cName"); if (cn) cn.value = nm;
+        return;
+      }
+    }
     if ((el = t.closest("[data-pick]"))) {
       document.querySelectorAll(".mo").forEach(function (m) { m.classList.toggle("sel", m === el); m.setAttribute("aria-pressed", m === el); });
       document.getElementById("goName").textContent = el.getAttribute("data-pick"); return;
@@ -1666,6 +1908,10 @@
   document.addEventListener("input", function (ev) {
     if (ev.target.id === "aCode") { var cv = ev.target.value.replace(/\D/g, "").slice(0, 10); if (cv !== ev.target.value) ev.target.value = cv; authErr(""); return; }
     if (ev.target.id === "dbq") { ui.dbQ = ev.target.value; refreshDB(); return; }
+    if (ev.target.id === "plq" && ui.plate) {   // v24: search inside the plate summary, repaint only the results
+      ui.plate.search = ev.target.value; var tmp = document.createElement("div"); tmp.innerHTML = plateSearchHTML();
+      var nr = tmp.querySelector("#plres"), or = document.getElementById("plres"); if (nr && or) or.innerHTML = nr.innerHTML; return;
+    }
     if (/^g[KPCF]$/.test(ev.target.id)) { goalCalc(); return; }
     if (/^o(Name|Age|H|W)$/.test(ev.target.id) && ui.onb) { ui.onb[{ oName: "name", oAge: "age", oH: "hcm", oW: "w" }[ev.target.id]] = ev.target.value; onbErr(""); return; }
     if (ev.target.id === "q" && draft) {
@@ -1687,6 +1933,7 @@
       var id = t.getAttribute("data-qty") || t.getAttribute("data-eq"), it = draft.items[id]; var v = parseFloat(t.value);
       setQty(id, it ? it.mode : ING[id].defMode, isFinite(v) ? Math.max(0, v) : 0); refreshBuild(); return;
     }
+    if (t.id === "plateFile" && t.files && t.files[0]) { var pf = t.files[0]; t.value = ""; plateStart(pf); return; }
     if (t.id === "labelFile" && t.files && t.files[0]) { labelScan(t.files[0]); t.value = ""; return; }
     if ((t.id === "dishPhoto" || t.id === "dishPhoto2") && t.files && t.files[0]) {
       resizeImage(t.files[0], 360, function (d) { if (d) setPend(d); else toast("לא הצלחתי לקרוא את התמונה"); });
@@ -1703,6 +1950,7 @@
     }
   });
   document.addEventListener("keydown", function (ev) {
+    if (ev.key === "Enter" && ev.target && ev.target.id === "plAns") { ev.preventDefault(); plateAnswer(ev.target.value); return; }
     if (ev.key !== "Enter" || ev.isComposing || ev.keyCode === 229) return;   // ignore Enter that only confirms IME/predictive text
     var t = ev.target;
     if (t.id === "fixIn") return;   // handled by the form's submit event (works with the iOS keyboard's Done/Return key)

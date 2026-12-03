@@ -27,7 +27,9 @@ Static PWA (vanilla JS, no build). Hebrew RTL, iPhone-first.
     python3 test/v20.py http://127.0.0.1:8781/         # v20: move an ingredient to another category from עריכת ערכים
     python3 test/v21.py http://127.0.0.1:8781/         # v21: 📷 סרוק תווית in the add AND edit sheets (real function code via deno + fake Gemini)
     python3 test/v22.py http://127.0.0.1:8781/         # v22: floating button opens מאגר ערכים; water tracker hidden (data kept)
+    python3 test/v24.py http://127.0.0.1:8781/         # v24: meal from a plate photo: split 📷/✏️ emoji buttons, view-only summary + ✏️ עריכה, question popup, Q&A, not-in-DB item, editable summary, errors (real function via deno + fake Gemini; + WebKit)
     (cd supabase/functions/plato-label && deno test --allow-net --allow-env label_test.ts)   # plato-label function unit tests (fake Gemini + fake auth)
+    (cd supabase/functions/plato-plate && deno test --allow-net --allow-env plate_test.ts)   # plato-plate function unit tests (fake Gemini + fake auth)
     PLATO_E2E_FILE=creds.json python3 test/v8_real.py  # real Supabase e2e with a throwaway, pre-confirmed account (OTP calls stubbed, no mail sent; delete it afterwards)
 Screenshots go to `shots/`.
 
@@ -100,3 +102,16 @@ Water tracking is parked: the cup-size sheet, glasses grid and long-press are no
 
 ## Label scan fallback (v23)
 If Gemini's default model is busy (503) or missing (404), `plato-label` retries once with `gemini-3.5-flash-lite`. The app shows "שירות הסריקה עמוס כרגע…" when both are unavailable.
+
+## Meal from a plate photo (v24, local only, not deployed)
+- "איזו ארוחה?": the green button is split. Right (primary) = **📷** (aria "צילום"), left = **✏️** (aria "ידני"), emoji only (the usual build). The picked meal shows above the buttons ("מוסיפים לערב · איך?").
+- 📷 opens the camera / photo library (no `capture`), then the build screen for that meal opens with a "צילום צלחת · <meal>" sheet. Also available from a 📷 button in the build header ("צלם צלחת").
+- The photo (resized in the app, long side 1280 px JPEG) and his values list (built-in + his own: id, name, units with grams, portion flag) go to the Edge Function **`plato-plate`** (`supabase/functions/plato-plate/`, same pattern as `plato-label`: checks the user's JWT via `/auth/v1/user`, `PLATO_GEMINI_KEY` secret only on the server, size/type limits, 10/min and 150/day per user, fallback model on 404/429/5xx).
+- Gemini returns ONLY ids from the list + amount in the item's unit (or grams) + confidence; invented ids become "not in DB"; calories/macros always come from the app's DB, never from the model.
+- Unsure → one short Hebrew question with options + "דלג" + free text; the answer updates the row at once and a second round goes to the function with the Q/A history and the current rows (max 3 questions).
+- "לא נמצא במאגר" rows → "＋ הוספה" opens the add-value sheet (name filled, label scan available); after saving, the new value is added to the summary.
+- Summary: −/+, unit switch (keeps the amount), remove, "＋ הוספה מהמאגר" search, live totals; "✓ הוספה ל<meal>" adds the rows to the meal being built (merging with what's already there).
+- Errors in Hebrew: signed out (no picker), offline, network, not configured, no food, busy, rate limit, too large, bad type, bad key, upstream; each offers 📷 צילום חוזר / ✍️ ידני.
+- Deploy (needs approval): `plato-plate` to CASA `qjvziiucwefngxbucqtn` with verify_jwt like `plato-label` (files: `index.ts`, `plate.ts`); then the app (v24) to GitHub Pages.
+
+- v24b (still v24): after recognition a **view-only summary** (items with units, kcal + macros) with "✓ הוספה ל<meal>" and "✏️ עריכה" (edit mode: ±, unit switch, remove, add from DB; "↩ תקציר" returns). Questions appear one at a time in a **centered popup** (big option buttons + דלג, no free text, not closable by tapping outside), up to 3.

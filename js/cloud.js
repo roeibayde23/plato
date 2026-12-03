@@ -196,6 +196,21 @@
           }); });
       });
     },
+    // v24: plate photo -> matches to his own values list (ids only; nutrition is computed in the app). Same error codes as scanLabel + no_food / busy.
+    scanPlate: function (dataUrl, catalog, history, prev) {
+      var fail = function (code, status) { var e = new Error(code); e.code = code; e.status = status || 0; return Promise.reject(e); };
+      if (!sess()) return fail("signin");
+      if (navigator.onLine === false) return fail("offline");
+      var m = /^data:([^;]+);base64,(.*)$/.exec(dataUrl || ""); if (!m) return fail("bad_request");
+      return token().catch(function (e) { throw Object.assign(new Error("signin"), { code: e.status ? "signin" : "network" }); }).then(function (t) {
+        return fetch(CFG.url + "/functions/v1/plato-plate", { method: "POST", headers: { Authorization: "Bearer " + t, apikey: CFG.key, "Content-Type": "application/json" }, body: JSON.stringify({ image: m[2], mime: m[1], catalog: catalog, history: history || [], prev: prev || [] }) })
+          .catch(function () { var e = new Error("network"); e.code = navigator.onLine === false ? "offline" : "network"; throw e; })
+          .then(function (r) { return r.json().catch(function () { return {}; }).then(function (j) {
+            if (r.ok && j && j.ok) return j;
+            var e = new Error((j && j.error) || "upstream"); e.code = (j && j.error) || (r.status === 404 ? "not_configured" : "upstream"); e.status = r.status; throw e;
+          }); });
+      });
+    },
     photoChanged: function (id, removed) { if (removed) { var s = sync(); s.photoDel = (s.photoDel || []).concat([id]); delete (s.photos || {})[id]; jset(SKEY, s); } },
     _run: run
   };
