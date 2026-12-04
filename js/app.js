@@ -127,6 +127,7 @@
       kcal: v.kcal, protein: v.protein, carbs: v.carbs, fat: v.fat };
   }
   function itemQtyLabel(s) {
+    if (isRest(s)) return "מנה";
     if (s.mode && s.mode !== "g" && s.unitName) { var u = shortUnit(s.unitName); return n(r1(s.qty)) + " " + (s.qty === 1 ? u : (PLURAL[u] || u)); }
     return n(Math.round(s.grams)) + " ג׳";
   }
@@ -136,20 +137,32 @@
   var ui = { fixesOpen: false, fixAdding: false, weekOff: 0, dbCat: "dishes", dbQ: "" };
 
   // date: the day this meal belongs to (past days from the day view); editId: editing an existing meal; fixed: snapshot items whose ingredient no longer exists
-  function newDraft(meal, o) { o = o || {}; draft = { meal: meal, items: {}, order: [], open: false, tab: "protein", q: "", added: {}, more: {}, date: o.date || S.dateKey(), editId: o.editId || null, fixed: [] }; }
+  function newDraft(meal, o) { o = o || {}; draft = { meal: meal, items: {}, order: [], open: false, tab: "protein", q: "", added: {}, more: {}, date: o.date || S.dateKey(), editId: o.editId || null, fixed: [], rest: [] }; }
   function setQty(id, mode, qty) {
     if (qty <= 0) { delete draft.items[id]; draft.order = draft.order.filter(function (x) { return x !== id; }); return; }
     if (!draft.items[id]) draft.order.push(id);
     draft.items[id] = { mode: mode, qty: qty };
   }
-  function draftSnap() { return draft.fixed.concat(draft.order.filter(function (id) { return draft.items[id] && ING[id]; }).map(function (id) { return snapshot(id, draft.items[id]); })); }
+  function isRest(i) { return !!(i && (i.restaurant || (i.ingId && String(i.ingId).indexOf("rest_") === 0))); }
+  function restTag() { return '<span class="tag rest">לא נשמר במאגר</span>'; }
+  function restId() { return "rest_" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6); }
+  function restSnap(i) {   // keep a plain meal snapshot; restaurant:true is additive in the existing items json (syncs inside plato_state, no schema change)
+    return { ingId: i.ingId, name: i.name, mode: "u", qty: 1, unitName: "מנה", grams: 0, kcal: i.kcal, protein: i.protein, carbs: i.carbs, fat: i.fat, restaurant: true };
+  }
+  function itemsLine(items) {
+    return items.map(function (i) {
+      var n0 = esc((i.name || "").split(",")[0]);
+      return isRest(i) ? "🍽️ " + n0 + " " + restTag() : n0;
+    }).join(" · ");
+  }
+  function draftSnap() { return (draft.rest || []).map(restSnap).concat(draft.fixed).concat(draft.order.filter(function (id) { return draft.items[id] && ING[id]; }).map(function (id) { return snapshot(id, draft.items[id]); })); }
   function tot(items) { var t = { kcal: 0, protein: 0, carbs: 0, fat: 0 }; items.forEach(function (i) { t.kcal += i.kcal; t.protein += i.protein; t.carbs += i.carbs; t.fat += i.fat; }); return t; }
 
   // ---------- router ----------
   function route() {
     var h = location.hash || "#/";
     ui.prevHash = ui.curHash || ""; ui.curHash = h;
-    closeSheet();
+    closeSheet(); closeRest();
     if (h.indexOf("#/login") === 0) { renderLogin(); window.scrollTo(0, 0); fabPlace(); return; }
     // v13: a new account (no profile, no goals yet) fills in its details + goals before anything else
     if (h.indexOf("#/welcome") === 0 || S.needsOnboard()) { if (!S.needsOnboard() && !ui.onb) { location.replace("#/"); return; } renderWelcome(h === "#/welcome/2" && ui.onb && ui.onb.ok1 ? 2 : 1); window.scrollTo(0, 0); fabPlace(); return; }
@@ -224,10 +237,10 @@
     applyTheme();
     var now = new Date(), g = S.goal(), day = S.day(S.dateKey(now)), t = day.totals, cel = ui.celebrate; ui.celebrate = null;
     var meals = day.meals.map(function (m) {
-      var names = m.items.map(function (i) { return i.name.split(",")[0]; }).join(" · ");
+      var names = itemsLine(m.items);
       var ph = mealPhotoId(m);
       var ic = ph ? '<span class="mph" data-dimg="' + ph + '" role="img" aria-label="תמונת הארוחה"></span>' : '<span class="mi emoji">' + mealInfo(m.type).ic + "</span>";
-      return '<button class="ml" data-meal="' + m.id + '">' + ic + '<span class="t"><b>' + esc(m.type) + "</b><span>" + esc(names) + '</span></span><span class="k"><b class="n">' + fmt(m.totals.kcal) + "</b><span>" + n(Math.round(m.totals.protein)) + " ג׳ חלבון</span></span></button>";
+      return '<button class="ml' + (m.items.some(isRest) ? " rest" : "") + '" data-meal="' + m.id + '">' + ic + '<span class="t"><b>' + esc(m.type) + "</b><span>" + names + '</span></span><span class="k"><b class="n">' + fmt(m.totals.kcal) + "</b><span>" + n(Math.round(m.totals.protein)) + " ג׳ חלבון</span></span></button>";
     }).join("");
     $app.innerHTML =
       '<div class="home">' +
@@ -596,8 +609,8 @@
     var meals = day.meals.slice().sort(function (x, y) { return x.createdAt - y.createdAt; });
     var hm = function (ts) { var d = new Date(ts); return d.getHours() + ":" + ("0" + d.getMinutes()).slice(-2); };
     var rows = meals.map(function (m) {
-      var M = mealInfo(m.type), names = m.items.map(function (i) { return esc(i.name.split(",")[0]); }).join(" · ");
-      return '<button class="dmr" data-meal="' + m.id + '" data-key="' + key + '" aria-label="עריכת ' + esc(M.title) + '">' +
+      var M = mealInfo(m.type), names = itemsLine(m.items);
+      return '<button class="dmr' + (m.items.some(isRest) ? " rest" : "") + '" data-meal="' + m.id + '" data-key="' + key + '" aria-label="עריכת ' + esc(M.title) + '">' +
         '<span class="dmn"><span class="emoji">' + M.ic + "</span><b>" + esc(m.type) + '</b><small class="n">' + hm(m.createdAt) + "</small>" + (m.editedAt ? '<em>נערך</em>' : "") + "</span>" +
         '<span class="dkc n">' + fmt(m.totals.kcal) + '</span><span class="dpr n">' + Math.round(m.totals.protein) + '</span><span class="dcb n">' + Math.round(m.totals.carbs) + '</span><span class="dft n">' + Math.round(m.totals.fat) + "</span>" +
         '<span class="dpen" aria-hidden="true">' + ICON.pencil + "</span>" +
@@ -614,7 +627,8 @@
       (meals.length ? '<div class="card dtab"><div class="dth"><span>ארוחה</span><span>קל׳</span><span>חלבון</span><span>פחמ׳</span><span>שומן</span><span></span></div>' + rows + "</div>"
         : '<div class="empty-card">לא נרשמו ארוחות ביום הזה</div>') +
       tease +
-      '<div class="dadd"><button class="btn-sm" data-act="newmealday" data-key="' + key + '">＋ הוספת ארוחה ' + (key === today ? "להיום" : "ליום הזה") + "</button></div></div>";
+      '<div class="dadd"><button class="btn-sm" data-act="newmealday" data-key="' + key + '">＋ הוספת ארוחה ' + (key === today ? "להיום" : "ליום הזה") + "</button>" +
+      '<button class="btn-sm rest-day" data-act="restday" data-key="' + key + '" type="button">🍽️ מסעדה</button></div></div>';
   }
 
   // ---------- sheets ----------
@@ -622,6 +636,7 @@
     $sheet.innerHTML = '<div class="sheet-wrap ' + (cls || "") + '"><div class="dim" data-act="close"></div><div class="sheet" role="dialog" aria-modal="true"><div class="grab"></div>' + html + "</div></div>";
   }
   function closeSheet() { $sheet.innerHTML = ""; var pm = document.getElementById("plmodal"); if (pm) pm.remove(); }
+  function closeRest() { var m = document.getElementById("restmodal"); if (m) m.remove(); if (ui) ui.rest = null; }
   function head(title, ic) { return '<div class="sh-head">' + (ic ? '<span class="tile emoji">' + ic + "</span>" : "") + "<h3>" + title + '</h3><button class="x" data-act="close" aria-label="סגירה">✕</button></div>'; }
 
   function sheetNewMeal(key) {
@@ -642,7 +657,7 @@
     key = key || S.dateKey();
     var day = S.day(key), m = day.meals.filter(function (x) { return x.id === id; })[0]; if (!m) return;
     var time = new Date(m.createdAt);
-    var lines = m.items.map(function (i) { return '<div class="ln"><span class="q">' + itemQtyLabel(i) + '</span><span class="nm">' + esc(i.name) + '</span><span class="kc n">' + fmt(i.kcal) + "</span></div>"; }).join("");
+    var lines = m.items.map(function (i) { return '<div class="ln' + (isRest(i) ? " rest" : "") + '"><span class="q">' + itemQtyLabel(i) + '</span><span class="nm">' + (isRest(i) ? "🍽️ " : "") + esc(i.name) + (isRest(i) ? " " + restTag() : "") + '</span><span class="kc n">' + fmt(i.kcal) + "</span></div>"; }).join("");
     openSheet(head(esc(mealInfo(m.type).title), mealInfo(m.type).ic) + (key !== S.dateKey() ? '<p class="nmdate">' + dayLabel(key) + "</p>" : "") +
       '<div class="items">' + lines + "</div>" +
       '<div class="totline"><span>חלבון ' + n(Math.round(m.totals.protein)) + " · פחמ׳ " + n(Math.round(m.totals.carbs)) + " · שומן " + n(Math.round(m.totals.fat)) + " ג׳ · " + n(String(time.getHours()).padStart(2, "0") + ":" + String(time.getMinutes()).padStart(2, "0")) + "</span><b>" + n(fmt(m.totals.kcal)) + ' <span>קלוריות</span></b></div>' +
@@ -652,6 +667,7 @@
     var m = S.day(key).meals.filter(function (x) { return x.id === id; })[0]; if (!m) return;
     newDraft(m.type, { date: key, editId: id });
     m.items.forEach(function (i) {
+      if (isRest(i)) { draft.rest.push(restSnap(i)); return; }
       if (!ING[i.ingId]) { draft.fixed.push(i); return; }
       var mode = i.mode === "g" || optOf(ING[i.ingId], i.mode) ? i.mode : "g", qty = mode === "g" && i.mode !== "g" ? Math.round(i.grams) : i.qty;
       if (draft.items[i.ingId]) { var g0 = gramsOf(ING[i.ingId], draft.items[i.ingId].mode, draft.items[i.ingId].qty) + gramsOf(ING[i.ingId], mode, qty); setQty(i.ingId, "g", Math.round(g0)); }
@@ -660,6 +676,7 @@
     var cat = m.items.filter(function (i) { return ING[i.ingId]; }).map(function (i) { return ING[i.ingId].cat; })[0];
     if (cat) draft.tab = cat;
     (m.dishes || []).forEach(function (x) { var id = typeof x === "string" ? x : x.id, n = (typeof x === "object" && x.n) || 1; if (id) draft.added[id] = (draft.added[id] || 0) + n; });
+    if (draft.rest.length) draft.open = true;
     closeSheet(); go("#/build");
   }
 
@@ -824,12 +841,90 @@
   function byUse(arr, keyOf) {   // stable sort by decayed use score (frequency + recency)
     return arr.map(function (x, i) { return { x: x, i: i, s: S.useScore(keyOf(x)) }; }).sort(function (a, b) { return b.s - a.s || a.i - b.i; }).map(function (o) { return o.x; });
   }
-  function addCustomBtn() { return '<button class="addcustom" data-act="custom">＋ הוספת מרכיב משלי</button>'; }
+  // ---------- v25: one-off restaurant meal (lives only on the day's meal snapshot; never written to the values DB) ----------
+  function restVal(id) { var el = document.getElementById(id); var v = el ? parseFloat(String(el.value).replace(",", ".")) : NaN; return isFinite(v) ? v : null; }
+  function openRest(opts) {
+    opts = opts || {};
+    var edit = opts.edit || null;
+    var meal = opts.meal || (draft && draft.meal) || mealByTime();
+    var date = opts.date || (draft && draft.date) || S.dateKey();
+    var pick = !!opts.pickMeal;
+    var name = edit ? (edit.name || "") : "";
+    var chips = pick ? '<div class="rmeals" role="group" aria-label="לאיזו ארוחה">' + MEALS.map(function (m) {
+      return '<button class="chip' + (m.id === meal ? " on" : "") + '" data-act="restmeal" data-meal="' + m.id + '" type="button">' + m.ic + " " + m.id + "</button>";
+    }).join("") + "</div>" : "";
+    var when = date === S.dateKey() ? "" : " ל" + dayLabel(date);
+    var sub = pick
+      ? "בוחרים לאיזו ארוחה זה נכנס" + when + " · לא נשמר במאגר הערכים"
+      : "רק לארוחת " + meal + " הזו" + when + " · לא נשמר במאגר הערכים";
+    var title = edit ? "עריכת מנת מסעדה" : "ארוחה במסעדה";
+    var ok = edit ? "✓ עדכון" : ("✓ הוספה ל" + meal);
+    var fld = function (id, label, val, unit, ph) {
+      return '<div class="frow"><span>' + label + '</span><span class="fld' + (id === "rName" ? " wide" : "") + '"><input id="' + id + '" ' +
+        (id === "rName" ? 'type="text" maxlength="40" style="text-align:right" placeholder="מסעדה"' : 'type="number" inputmode="decimal" min="0" step="any" placeholder="0"') +
+        (val != null && val !== "" ? ' value="' + esc(String(val)) + '"' : "") + ">" + (unit ? "<span>" + unit + "</span>" : "") + "</span></div>";
+    };
+    closeRest();
+    ui.rest = { edit: edit, idx: opts.idx, meal: meal, date: date, pickMeal: pick };
+    var box = document.createElement("div"); box.id = "restmodal"; box.className = "rest-modal"; box.setAttribute("dir", "rtl");
+    box.innerHTML = '<div class="rest-dim" data-act="restcancel"></div><div class="rest-card" role="dialog" aria-modal="true" aria-labelledby="restt">' +
+      '<div class="sh-head"><span class="tile emoji">🍽️</span><h3 id="restt">' + title + '</h3><button class="x" data-act="restcancel" aria-label="סגירה">✕</button></div>' +
+      '<p class="rest-sub">' + esc(sub) + "</p>" + chips +
+      '<div class="sh-body">' +
+        '<div class="frow"><span>שם <small>(לא חובה)</small></span><span class="fld wide"><input id="rName" type="text" maxlength="40" style="text-align:right" placeholder="מסעדה"' + (name ? ' value="' + esc(name) + '"' : "") + "></span></div>" +
+        fld("rK", "קלוריות", edit ? edit.kcal : "", "") +
+        fld("rP", "חלבון", edit ? edit.protein : "", "ג׳") +
+        fld("rC", "פחמימה", edit ? edit.carbs : "", "ג׳") +
+        fld("rF", "שומן", edit ? edit.fat : "", "ג׳") +
+      '</div><button class="btn pri" data-act="restok" type="button" id="restok">' + ok + "</button></div>";
+    document.body.appendChild(box);
+    var focus = document.getElementById(edit ? "rK" : "rName"); if (focus) focus.focus();
+  }
+  function restPaintMeal() {
+    if (!ui.rest) return;
+    document.querySelectorAll(".rmeals .chip").forEach(function (b) { b.classList.toggle("on", b.getAttribute("data-meal") === ui.rest.meal); });
+    var ok = document.getElementById("restok"); if (ok && !ui.rest.edit) ok.textContent = "✓ הוספה ל" + ui.rest.meal;
+    var sub = document.querySelector(".rest-sub");
+    if (sub && ui.rest.pickMeal) sub.textContent = "בוחרים לאיזו ארוחה זה נכנס" + (ui.rest.date === S.dateKey() ? "" : " ל" + dayLabel(ui.rest.date)) + " · לא נשמר במאגר הערכים";
+  }
+  function restSubmit() {
+    if (!ui.rest) return;
+    var kcal = restVal("rK"), p = restVal("rP"), c = restVal("rC"), f = restVal("rF");
+    if (kcal == null || kcal < 0) { toast("צריך לפחות קלוריות"); var k = document.getElementById("rK"); if (k) k.focus(); return; }
+    p = p == null || p < 0 ? 0 : p; c = c == null || c < 0 ? 0 : c; f = f == null || f < 0 ? 0 : f;
+    var name = ((document.getElementById("rName") || {}).value || "").trim() || "מסעדה";
+    var it = restSnap({ ingId: (ui.rest.edit && ui.rest.edit.ingId) || restId(), name: name, kcal: Math.round(kcal * 10) / 10, protein: Math.round(p * 10) / 10, carbs: Math.round(c * 10) / 10, fat: Math.round(f * 10) / 10 });
+    var inDraft = draft && !ui.rest.pickMeal && ui.rest.date === draft.date && (!ui.rest.meal || ui.rest.meal === draft.meal);
+    if (inDraft) {
+      if (ui.rest.edit && ui.rest.idx != null) draft.rest[ui.rest.idx] = it; else draft.rest.push(it);
+      var wasEdit = !!(ui.rest.edit); draft.open = true; closeRest(); refreshBuild();
+      toast(wasEdit ? "עודכן: " + name : "נוסף לארוחה: " + name);
+      return;
+    }
+    // from weekly / day view: a new meal of the picked type, on that day (existing meals of the same type are left as they are)
+    var key = ui.rest.date, type = ui.rest.meal;
+    S.addMeal(key, { type: type, items: [it] });
+    closeRest();
+    var here = (location.hash || "") === "#/day/" + key || (location.hash || "").indexOf("#/day/" + key) === 0;
+    if (key === S.dateKey() && !here) { go("#/"); toast("נוסף ל" + mealInfo(type).title + ": " + name); }
+    else { if ((location.hash || "").indexOf("#/weekly") === 0) go("#/day/" + key); else route(); toast("נוסף ל" + mealInfo(type).title + " · " + dayLabel(key) + ": " + name); }
+  }
+
+  function addCustomBtn() {
+    return '<div class="addpair"><button class="addcustom" data-act="custom">＋ הוספת מרכיב משלי</button>' +
+      '<button class="addrest" data-act="restbuild" type="button" aria-label="ארוחה במסעדה"><span class="emoji" aria-hidden="true">🍽️</span> מסעדה</button></div>';
+  }
   function sumHTML() {
     var items = draftSnap(), t = tot(items), g = S.goal(), dd = S.day(draft.date), day = tot(dd.meals.filter(function (m) { return m.id !== draft.editId; }).map(function (m) { return m.totals; }));
     var isToday = draft.date === S.dateKey();
     var lk = Math.round(g.kcal - day.kcal - t.kcal), lp = Math.round(g.protein - day.protein - t.protein);
-    var rows = draft.fixed.map(function (i, k) { return '<div class="ei fx"><div class="e1"><b class="nm">' + esc(i.name) + '</b><span class="kc n">' + fmt(i.kcal) + '</span><button class="rm" data-rmfix="' + k + '" aria-label="הסרה מהארוחה">' + ICON.trash + '</button></div><div class="e2"><span class="q">' + itemQtyLabel(i) + '</span><small>מרכיב שנמחק מהמאגר · נשמר כמו שהיה</small></div></div>'; }).join("") +
+    var restRows = (draft.rest || []).map(function (i, k) {
+      return '<div class="ei rest" data-rerow="' + k + '"><div class="e1"><b class="nm">🍽️ ' + esc(i.name) + " " + restTag() + '</b><span class="kc n">' + fmt(i.kcal) + '</span>' +
+        '<button class="edrest" data-act="editrest" data-ri="' + k + '" type="button" aria-label="עריכת ' + esc(i.name) + '">✏️</button>' +
+        '<button class="rm" data-rmrest="' + k + '" aria-label="הסרה מהארוחה">' + ICON.trash + "</button></div>" +
+        '<div class="e2"><span class="q">מנה · הערכה</span><span class="pq">' + n(r0(i.protein)) + " ג׳ חלבון · " + n(r0(i.carbs)) + " פחמ׳ · " + n(r0(i.fat)) + " שומן</span></div></div>";
+    }).join("");
+    var rows = restRows + draft.fixed.map(function (i, k) { return '<div class="ei fx"><div class="e1"><b class="nm">' + esc(i.name) + '</b><span class="kc n">' + fmt(i.kcal) + '</span><button class="rm" data-rmfix="' + k + '" aria-label="הסרה מהארוחה">' + ICON.trash + '</button></div><div class="e2"><span class="q">' + itemQtyLabel(i) + '</span><small>מרכיב שנמחק מהמאגר · נשמר כמו שהיה</small></div></div>'; }).join("") +
       draft.order.filter(function (id) { return draft.items[id] && ING[id]; }).map(function (id) {
         var ing = ING[id], it = draft.items[id], o = optOf(ing, it.mode), v = valsFor(ing, gramsOf(ing, it.mode, it.qty));
         return '<div class="ei" data-erow="' + id + '"><div class="e1"><b class="nm">' + esc(ing.name) + '</b><span class="kc n">' + fmt(v.kcal) + '</span><button class="rm" data-rm="' + id + '" aria-label="הסרה מהארוחה" title="הסרה">' + ICON.trash + "</button></div>" +
@@ -1433,8 +1528,12 @@
     var rows = week.slice().reverse().map(function (w) {
       var pct = Math.min(100, Math.round(w.k / Math.max(1, g.kcal) * 100));
       var rst = dayGoalClass(w.k);
-      return '<button class="wr' + (w.k > 0 ? "" : " none") + (rst ? " " + rst : "") + '" data-go="#/day/' + S.dateKey(w.d) + '"><span class="dn"><b>' + (w.today ? "היום" : "יום " + DAYNAME[w.d.getDay()]) + "</b><small>" + n(w.d.getDate()) + " " + MONTHS[w.d.getMonth()] + "</small></span>" +
-        (w.k > 0 ? '<span class="wv"><span class="bar"><i style="width:' + pct + '%"></i></span><small>' + n(Math.round(w.p)) + ' ג׳ חלבון</small></span><span class="wk2"><b class="n">' + fmt(w.k) + "</b><small>קלוריות</small></span>" : '<span class="wv"><small>לא נרשם · אפשר להוסיף</small></span><span class="wk2"><b>—</b></span>') + ICON.chevL + "</button>";
+      var key = S.dateKey(w.d);
+      return '<div class="wrwrap">' +
+        '<button class="wr' + (w.k > 0 ? "" : " none") + (rst ? " " + rst : "") + '" data-go="#/day/' + key + '"><span class="dn"><b>' + (w.today ? "היום" : "יום " + DAYNAME[w.d.getDay()]) + "</b><small>" + n(w.d.getDate()) + " " + MONTHS[w.d.getMonth()] + "</small></span>" +
+        (w.k > 0 ? '<span class="wv"><span class="bar"><i style="width:' + pct + '%"></i></span><small>' + n(Math.round(w.p)) + ' ג׳ חלבון</small></span><span class="wk2"><b class="n">' + fmt(w.k) + "</b><small>קלוריות</small></span>" : '<span class="wv"><small>לא נרשם · אפשר להוסיף</small></span><span class="wk2"><b>—</b></span>') + ICON.chevL + "</button>" +
+        (w.today ? "" : '<button class="rweek" data-act="restday" data-key="' + key + '" type="button" aria-label="ארוחה במסעדה ליום ' + DAYNAME[w.d.getDay()] + '">🍽️</button>') +
+        "</div>";
     }).join("");
     $app.innerHTML = '<div class="set wkp">' + pageHead("מעקב שבועי") +
       '<div class="wnav"><button class="ib" data-act="wkprev" aria-label="שבוע קודם">' + ICON.chevR + '</button><span><b>' + (off === 0 ? "7 הימים האחרונים" : off === 1 ? "שבוע קודם" : "לפני " + n(off) + " שבועות") + "</b><small>" + range + '</small></span><button class="ib" data-act="wknext" aria-label="שבוע הבא"' + (off === 0 ? " disabled" : "") + ">" + ICON.chevL + "</button></div>" +
@@ -1646,6 +1745,15 @@
           }).join("") + "</div>", "nm");
           return;
         case "custom": sheetCustom(draft && location.hash.indexOf("#/build") === 0 ? draft.tab : ui.dbCat); return;
+        case "restbuild": if (!draft) return; openRest({ meal: draft.meal, date: draft.date }); return;
+        case "restday": openRest({ pickMeal: true, date: el.getAttribute("data-key") || S.dateKey(), meal: mealByTime() }); return;
+        case "restmeal": if (ui.rest) { ui.rest.meal = el.getAttribute("data-meal") || ui.rest.meal; restPaintMeal(); } return;
+        case "restok": restSubmit(); return;
+        case "restcancel": closeRest(); return;
+        case "editrest":
+          if (!draft) return;
+          var ri = +el.getAttribute("data-ri"); var it = draft.rest && draft.rest[ri]; if (!it) return;
+          openRest({ edit: it, idx: ri, meal: draft.meal, date: draft.date }); return;
         case "addday":
           var items = draftSnap(); if (!items.length) { toast("עוד לא נבחרו מרכיבים"); return; }
           var key = draft.date, today = S.dateKey(), before = S.day(today).totals, editing = draft.editId;
@@ -1872,6 +1980,7 @@
     }
     if ((el = t.closest("[data-rm]"))) { setQty(el.getAttribute("data-rm"), "g", 0); refreshBuild(); toast("הוסר מהארוחה"); return; }
     if ((el = t.closest("[data-rmfix]"))) { draft.fixed.splice(+el.getAttribute("data-rmfix"), 1); refreshBuild(); toast("הוסר מהארוחה"); return; }
+    if ((el = t.closest("[data-rmrest]"))) { draft.rest.splice(+el.getAttribute("data-rmrest"), 1); if (!draftSnap().length) draft.open = false; refreshBuild(); toast("הוסר מהארוחה"); return; }
     if ((el = t.closest("[data-deldish]"))) { delDish(el.getAttribute("data-deldish")); return; }
     if ((el = t.closest("[data-editdish]"))) { sheetDish(el.getAttribute("data-editdish")); return; }
     if ((el = t.closest("[data-step],[data-es]"))) {
@@ -1951,6 +2060,7 @@
   });
   document.addEventListener("keydown", function (ev) {
     if (ev.key === "Enter" && ev.target && ev.target.id === "plAns") { ev.preventDefault(); plateAnswer(ev.target.value); return; }
+    if (ev.key === "Enter" && ev.target && /^(rName|rK|rP|rC|rF)$/.test(ev.target.id) && document.getElementById("restmodal")) { ev.preventDefault(); restSubmit(); return; }
     if (ev.key !== "Enter" || ev.isComposing || ev.keyCode === 229) return;   // ignore Enter that only confirms IME/predictive text
     var t = ev.target;
     if (t.id === "fixIn") return;   // handled by the form's submit event (works with the iOS keyboard's Done/Return key)

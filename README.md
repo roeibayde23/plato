@@ -28,6 +28,7 @@ Static PWA (vanilla JS, no build). Hebrew RTL, iPhone-first.
     python3 test/v21.py http://127.0.0.1:8781/         # v21: 📷 סרוק תווית in the add AND edit sheets (real function code via deno + fake Gemini)
     python3 test/v22.py http://127.0.0.1:8781/         # v22: floating button opens מאגר ערכים; water tracker hidden (data kept)
     python3 test/v24.py http://127.0.0.1:8781/         # v24: meal from a plate photo: split 📷/✏️ emoji buttons, view-only summary + ✏️ עריכה, question popup, Q&A, not-in-DB item, editable summary, errors (real function via deno + fake Gemini; + WebKit)
+    python3 test/v25.py http://127.0.0.1:8781/         # v25: one-off restaurant meal in the builder + add from weekly/day for a past day
     (cd supabase/functions/plato-label && deno test --allow-net --allow-env label_test.ts)   # plato-label function unit tests (fake Gemini + fake auth)
     (cd supabase/functions/plato-plate && deno test --allow-net --allow-env plate_test.ts)   # plato-plate function unit tests (fake Gemini + fake auth)
     PLATO_E2E_FILE=creds.json python3 test/v8_real.py  # real Supabase e2e with a throwaway, pre-confirmed account (OTP calls stubbed, no mail sent; delete it afterwards)
@@ -115,3 +116,10 @@ If Gemini's default model is busy (503) or missing (404), `plato-label` retries 
 - Deploy (needs approval): `plato-plate` to CASA `qjvziiucwefngxbucqtn` with verify_jwt like `plato-label` (files: `index.ts`, `plate.ts`); then the app (v24) to GitHub Pages.
 
 - v24b (still v24): after recognition a **view-only summary** (items with units, kcal + macros) with "✓ הוספה ל<meal>" and "✏️ עריכה" (edit mode: ±, unit switch, remove, add from DB; "↩ תקציר" returns). Questions appear one at a time in a **centered popup** (big option buttons + דלג, no free text, not closable by tapping outside), up to 3.
+
+## Restaurant meal (v25)
+- In the meal builder, a 🍽️ **מסעדה** button sits next to **＋ הוספת מרכיב משלי**. It opens a popup: optional name (placeholder/default "מסעדה"), calories, protein, carbs, fat.
+- The result is a one-off item on that meal only, marked 🍽️ and **לא נשמר במאגר**. It is stored as an extra field (`restaurant: true`) on the existing meal item snapshot inside `plato_state` JSON — no new table, no schema change, same sync as any other meal. It is never written to the values DB (`customIngredients` / built-in ingredients).
+- In the meal, the item is removable and editable (the same popup). Confirming the meal adds it to the day totals like any other item.
+- **מעקב שבועי**: a 🍽️ button on every past day row, and **🍽️ מסעדה** next to **＋ הוספת ארוחה ליום הזה** in the day view. Both open the same form with a meal-type picker and add a new meal of that type on that day; daily and weekly totals update. Today is added from the meal builder (option A), not from the weekly row.
+- Deployed to GitHub Pages as v25. No Edge Function or Supabase schema change.
