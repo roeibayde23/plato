@@ -56,9 +56,9 @@
   }
 
   // ---------- ingredients ----------
-  var CATS = [["saved", "★"], ["protein", "חלבון"], ["carb", "פחמימה"], ["fat", "שומן"], ["sauce", "רטבים"], ["vegetable", "ירקות"], ["fruit", "פירות"], ["other", "אחר"]];
-  var CAT_LABEL = { protein: "חלבון", carb: "פחמימה", fat: "שומן", sauce: "רטבים", vegetable: "ירקות", fruit: "פירות", other: "אחר" };
-  var ESTIMATE = { asam_sweet_chili: 1, sweet_corn_canned_usda: 1, rice_paper: 1, whey_protein_powder: 1 };
+  var CATS = [["saved", "★"], ["protein", "חלבון"], ["carb", "פחמימה"], ["fat", "שומן"], ["sauce", "רטבים"], ["vegetable", "ירקות"], ["fruit", "פירות"], ["drink", "משקאות"], ["other", "אחר"]];
+  var CAT_LABEL = { protein: "חלבון", carb: "פחמימה", fat: "שומן", sauce: "רטבים", vegetable: "ירקות", fruit: "פירות", drink: "משקאות", other: "אחר" };
+  var ESTIMATE = { asam_sweet_chili: 1, sweet_corn_canned_usda: 1, rice_paper: 1, whey_protein_powder: 1, cocktail_vodka_tonic: 1 };
   var BAD_UNIT = /^(כוס|חצי כוס|רבע כוס|אריזה|גביע|מנה|קערת|קופסה)/;
   // v7: a sensible starter set per tab before there is any usage history (order = priority)
   var STARTER = {}; ["egg_whole_raw", "chicken_breast_cooked", "cottage_5_tnuva", "greek_yogurt_0_milko", "madeland_fit_20", "tofu_roei", "white_cheese_5_tnuva", "turkey_breast_cooked", "whey_protein_powder",
@@ -66,8 +66,8 @@
     "olive_oil", "tahini", "avocado", "peanut_butter", "almonds", "hummus", "walnuts", "butter",
     "cucumber", "tomato", "salad_veg_mix", "pepper_red", "lettuce_romaine", "carrot", "broccoli_raw", "onion",
     "banana", "apple", "orange", "strawberries", "dates_medjool", "blueberries", "grapes",
-    "milk_1", "coffee_brewed", "honey", "asam_sweet_chili", "heinz_ketchup", "soy_sauce", "sugar"].forEach(function (id, k) { STARTER[id] = k + 1; });
-  var PLURAL = { "כף": "כפות", "כפית": "כפיות", "פרוסה": "פרוסות", "חופן": "חפנים", "יח׳": "יח׳" };
+    "milk_1", "coffee_brewed", "honey", "asam_sweet_chili", "heinz_ketchup", "soy_sauce", "sugar", "wine_red_table", "wine_white_table", "beer_regular", "vodka_arak_shot", "cola_regular", "coffee_with_milk", "cocktail_vodka_tonic"].forEach(function (id, k) { STARTER[id] = k + 1; });
+  var PLURAL = { "כף": "כפות", "כפית": "כפיות", "פרוסה": "פרוסות", "חופן": "חפנים", "כוס": "כוסות", "בקבוק": "בקבוקים", "שוט": "שוטים", "יח׳": "יח׳" };
   function cleanUnit(name) { return String(name).replace(/\s*\(.*?\)\s*/g, " ").trim(); }
   function shortUnit(name) {
     var c = cleanUnit(name);
@@ -75,39 +75,43 @@
     if (/^כף/.test(c)) return "כף";
     if (/^פרוסה/.test(c)) return "פרוסה";
     if (/^חופן/.test(c)) return "חופן";
+    if (/^כוס/.test(c)) return "כוס";
+    if (/^בקבוק/.test(c)) { var bm = c.match(/(\d+)\s*מ/); return bm ? "בק׳ " + bm[1] : "בקבוק"; }
+    if (/^(שוט|צ['׳]ייסר)/.test(c)) return "שוט";
     return "יח׳";
   }
   function norm(i, custom, ov) {
     var units = (i.units || []).filter(function (u) { return u && u.grams > 0; });
     var p100 = i.per_100g;
+    var cat = (ov && ov.category && CAT_LABEL[ov.category]) ? ov.category : i.category;
+    var unitOk = function (u) { return !!(u && u.name_he) && (cat === "drink" || !BAD_UNIT.test(u.name_he)); };
     if (ov) {   // his own edit of a built-in ingredient
       p100 = Object.assign({}, p100, ov.per_100g || {});
       if (ov.unit !== undefined) {
-        var fi = -1; for (var q = 0; q < units.length; q++) if (!BAD_UNIT.test(units[q].name_he)) { fi = q; break; }
+        var fi = -1; for (var q = 0; q < units.length; q++) if (unitOk(units[q])) { fi = q; break; }
         units = units.slice();
         if (ov.unit && ov.unit.grams > 0) { if (fi >= 0) units[fi] = ov.unit; else units.unshift(ov.unit); }
         else if (fi >= 0) units.splice(fi, 1);
       }
     }
     var unit = null;
-    for (var k = 0; k < units.length; k++) if (!BAD_UNIT.test(units[k].name_he)) { unit = units[k]; break; }
-    var cat = (ov && ov.category && CAT_LABEL[ov.category]) ? ov.category : i.category;
+    for (var k = 0; k < units.length; k++) if (unitOk(units[k])) { unit = units[k]; break; }
     // v16: a custom "ערכים משלי" ingredient is one portion (the values he typed), not per 100 g
     if (i.portion && i.per_portion) {
       var pp = i.per_portion;
       var pu = { name_he: "פורציה", grams: 100 };
-      return { id: i.id, name: i.name_he, cat: cat, p: pp, unit: pu, units: [pu], opts: [{ m: "u", name: "פורציה", grams: 100, short: "יח׳" }], defMode: "u", est: false, custom: !!custom, edited: !!ov, orig: i, portion: true };
+      return { id: i.id, name: i.name_he, cat: cat, p: pp, unit: pu, units: [pu], opts: [{ m: "u", name: "פורציה", grams: 100, short: "יח׳" }], defMode: "u", est: false, custom: !!custom, edited: !!ov, orig: i, portion: true, icon: i.icon || "" };
     }
-    var defMode = unit && (unit.grams <= 130 || cat === "fruit") ? "u" : "g";
+    var defMode = unit && (unit.grams <= 130 || cat === "fruit" || cat === "drink") ? "u" : "g";
     // unit options for the stepper: up to 3 real units, plus a כפית (= ⅓ כף) wherever only a כף exists
     var opts = [], seen = {};
-    units.filter(function (u) { return !BAD_UNIT.test(u.name_he) && !/^חצי/.test(u.name_he); }).slice(0, 3).forEach(function (u, k) {
+    units.filter(function (u) { return unitOk(u) && (cat === "drink" || !/^חצי/.test(u.name_he)); }).slice(0, 3).forEach(function (u, k) {
       var sh = shortUnit(u.name_he); if (seen[sh] && sh !== "יח׳") return; seen[sh] = 1;
       opts.push({ m: k === 0 ? "u" : "u" + k, name: u.name_he, grams: u.grams, short: sh });
     });
     var kaf = opts.filter(function (o) { return o.short === "כף"; })[0];
     if (kaf && !seen["כפית"]) opts.push({ m: "t", name: "כפית", grams: Math.round(kaf.grams / 3 * 100) / 100, short: "כפית", synth: true });
-    return { id: i.id, name: i.name_he, cat: cat, p: p100, unit: unit, units: units, opts: opts, defMode: defMode, est: !!ESTIMATE[i.id], custom: !!custom, edited: !!ov, orig: i };
+    return { id: i.id, name: i.name_he, cat: cat, p: p100, unit: unit, units: units, opts: opts, defMode: defMode, est: !!ESTIMATE[i.id], custom: !!custom, edited: !!ov, orig: i, icon: i.icon || "" };
   }
   var ING = {}, ING_LIST = [];
   function loadIngredients() {
@@ -119,6 +123,11 @@
   function optOf(ing, mode) { if (!mode || mode === "g") return null; for (var k = 0; k < ing.opts.length; k++) if (ing.opts[k].m === mode) return ing.opts[k]; return mode === "u" && ing.unit ? { m: "u", name: ing.unit.name_he, grams: ing.unit.grams, short: shortUnit(ing.unit.name_he) } : null; }
   function gramsOf(ing, mode, qty) { var o = optOf(ing, mode); return o ? qty * o.grams : qty; }
   function valsFor(ing, grams) { var f = grams / 100; return { kcal: ing.p.kcal * f, protein: ing.p.protein * f, carbs: ing.p.carbs * f, fat: ing.p.fat * f }; }
+  function ingIc(ing) {
+    var ic = ing && ing.icon;
+    return ic ? '<span class="iic emoji" aria-hidden="true">' + ic + "</span>" : "";
+  }
+  function snapIc(s) { return ingIc(s && s.ingId ? ING[s.ingId] : null); }
   function unitWord(ing, qty, mode) { var o = optOf(ing, mode || "u"), s = o ? o.short : "יח׳"; return qty === 1 ? s : (PLURAL[s] || s); }
   function qtyText(ing, mode, qty) { return optOf(ing, mode) ? n(r1(qty)) + " " + unitWord(ing, qty, mode) : n(Math.round(qty)) + " ג׳"; }
   function snapshot(id, it) {
@@ -657,7 +666,7 @@
     key = key || S.dateKey();
     var day = S.day(key), m = day.meals.filter(function (x) { return x.id === id; })[0]; if (!m) return;
     var time = new Date(m.createdAt);
-    var lines = m.items.map(function (i) { return '<div class="ln' + (isRest(i) ? " rest" : "") + '"><span class="q">' + itemQtyLabel(i) + '</span><span class="nm">' + (isRest(i) ? "🍽️ " : "") + esc(i.name) + (isRest(i) ? " " + restTag() : "") + '</span><span class="kc n">' + fmt(i.kcal) + "</span></div>"; }).join("");
+    var lines = m.items.map(function (i) { return '<div class="ln' + (isRest(i) ? " rest" : "") + '"><span class="q">' + itemQtyLabel(i) + '</span><span class="nm">' + (isRest(i) ? "🍽️ " : "") + esc(i.name) + (isRest(i) ? " " + restTag() : snapIc(i)) + '</span><span class="kc n">' + fmt(i.kcal) + "</span></div>"; }).join("");
     openSheet(head(esc(mealInfo(m.type).title), mealInfo(m.type).ic) + (key !== S.dateKey() ? '<p class="nmdate">' + dayLabel(key) + "</p>" : "") +
       '<div class="items">' + lines + "</div>" +
       '<div class="totline"><span>חלבון ' + n(Math.round(m.totals.protein)) + " · פחמ׳ " + n(Math.round(m.totals.carbs)) + " · שומן " + n(Math.round(m.totals.fat)) + " ג׳ · " + n(String(time.getHours()).padStart(2, "0") + ":" + String(time.getMinutes()).padStart(2, "0")) + "</span><b>" + n(fmt(m.totals.kcal)) + ' <span>קלוריות</span></b></div>' +
@@ -695,7 +704,7 @@
       ctl = '<div class="ctl"><div class="stp"><button data-step="-1" data-id="' + ing.id + '" aria-label="פחות">−</button><div class="qv"><input type="number" inputmode="decimal" min="0" step="any" value="' + (o ? r1(qty) : Math.round(qty)) + '" data-qty="' + ing.id + '" aria-label="כמות"><small>' + (o ? unitWord(ing, qty, mode) : "גרם") + '</small></div><button data-step="1" data-id="' + ing.id + '" aria-label="יותר">+</button></div>' +
         (ing.opts.length ? '<label class="mode"><select data-modesel="' + ing.id + '" aria-label="יחידת מידה">' + ing.opts.map(function (x) { return '<option value="' + x.m + '"' + (x.m === mode ? " selected" : "") + ">" + esc(x.short) + "</option>"; }).join("") + '<option value="g"' + (mode === "g" ? " selected" : "") + ">גרם</option></select></label>" : "") + "</div>";
     }
-    return '<div class="r4 ' + (on ? "on" : "off") + '" data-row="' + ing.id + '"><div class="rt"><b class="nm">' + esc(ing.name) + tags + '</b><span class="bs">' + basis + "</span>" + ctl + "</div>" +
+    return '<div class="r4 ' + (on ? "on" : "off") + '" data-row="' + ing.id + '"><div class="rt"><b class="nm">' + esc(ing.name) + ingIc(ing) + tags + '</b><span class="bs">' + basis + "</span>" + ctl + "</div>" +
       big(v, on) + '<button class="addb' + (on ? " on" : "") + '" data-add="' + ing.id + '" aria-label="' + (on ? "הסרה" : "הוספה") + '">' + (on ? "−" : "+") + "</button></div>";
   }
   function big(v, on) {
@@ -927,7 +936,7 @@
     var rows = restRows + draft.fixed.map(function (i, k) { return '<div class="ei fx"><div class="e1"><b class="nm">' + esc(i.name) + '</b><span class="kc n">' + fmt(i.kcal) + '</span><button class="rm" data-rmfix="' + k + '" aria-label="הסרה מהארוחה">' + ICON.trash + '</button></div><div class="e2"><span class="q">' + itemQtyLabel(i) + '</span><small>מרכיב שנמחק מהמאגר · נשמר כמו שהיה</small></div></div>'; }).join("") +
       draft.order.filter(function (id) { return draft.items[id] && ING[id]; }).map(function (id) {
         var ing = ING[id], it = draft.items[id], o = optOf(ing, it.mode), v = valsFor(ing, gramsOf(ing, it.mode, it.qty));
-        return '<div class="ei" data-erow="' + id + '"><div class="e1"><b class="nm">' + esc(ing.name) + '</b><span class="kc n">' + fmt(v.kcal) + '</span><button class="rm" data-rm="' + id + '" aria-label="הסרה מהארוחה" title="הסרה">' + ICON.trash + "</button></div>" +
+        return '<div class="ei" data-erow="' + id + '"><div class="e1"><b class="nm">' + esc(ing.name) + ingIc(ing) + '</b><span class="kc n">' + fmt(v.kcal) + '</span><button class="rm" data-rm="' + id + '" aria-label="הסרה מהארוחה" title="הסרה">' + ICON.trash + "</button></div>" +
           '<div class="e2"><div class="stp sm"><button data-es="-1" data-id="' + id + '" aria-label="פחות">−</button><div class="qv"><input type="number" inputmode="decimal" min="0" step="any" value="' + (o ? r1(it.qty) : Math.round(it.qty)) + '" data-eq="' + id + '" aria-label="כמות"><small>' + (o ? unitWord(ing, it.qty, it.mode) : "גרם") + '</small></div><button data-es="1" data-id="' + id + '" aria-label="יותר">+</button></div>' +
           (ing.opts.length ? '<label class="mode"><select data-em="' + id + '" aria-label="יחידת מידה">' + ing.opts.map(function (x) { return '<option value="' + x.m + '"' + (x.m === it.mode ? " selected" : "") + ">" + esc(x.short) + "</option>"; }).join("") + '<option value="g"' + (it.mode === "g" ? " selected" : "") + ">גרם</option></select></label>" : "") +
           '<span class="pq">' + n(r0(v.protein)) + " ג׳ חלבון</span></div></div>";
@@ -1583,12 +1592,12 @@
   }
 
   // ---------- values database ----------
-  var DB_CATS = [["dishes", "★ מנות"], ["protein", "חלבון"], ["carb", "פחמימה"], ["fat", "שומן"], ["sauce", "רטבים"], ["vegetable", "ירקות"], ["fruit", "פירות"], ["other", "אחר"], ["mine", "שלי"]];
-  var CAT_IC = { protein: "🥚", carb: "🍞", fat: "🫒", vegetable: "🥒", fruit: "🍎", sauce: "🫙", other: "🥫" };
+  var DB_CATS = [["dishes", "★ מנות"], ["protein", "חלבון"], ["carb", "פחמימה"], ["fat", "שומן"], ["sauce", "רטבים"], ["vegetable", "ירקות"], ["fruit", "פירות"], ["drink", "משקאות"], ["other", "אחר"], ["mine", "שלי"]];
+  var CAT_IC = { protein: "🥚", carb: "🍞", fat: "🫒", vegetable: "🥒", fruit: "🍎", sauce: "🫙", drink: "🥤", other: "🥫" };
   function dbRow(i) {
     var tags = (i.est ? '<span class="tag est">הערכה</span>' : "") + (i.custom ? '<span class="tag mine">שלי</span>' : "") + (i.edited ? '<span class="tag ed">ערכתי</span>' : "");
     var pu = i.unit ? " · " + esc(cleanUnit(i.unit.name_he)) + " = " + n(Math.round(valsFor(i, i.unit.grams).kcal)) : "";
-    return '<button class="r4 off dbr" data-ing="' + i.id + '"><div class="rt"><b class="nm">' + esc(i.name) + tags + '</b><span class="bs">ל־' + n(100) + " ג׳" + pu + "</span></div>" + big(i.p, false) + ICON.chevL + "</button>";
+    return '<button class="r4 off dbr" data-ing="' + i.id + '"><div class="rt"><b class="nm">' + esc(i.name) + ingIc(i) + tags + '</b><span class="bs">ל־' + n(100) + " ג׳" + pu + "</span></div>" + big(i.p, false) + ICON.chevL + "</button>";
   }
   // v11: saved dishes live in the values DB too (★ מנות filter, a ★ section on top of "הכל", and in search); per-serving totals; tap = the dish editor
   function dbDishRow(d) {
@@ -1692,7 +1701,7 @@
     var cols = i.portion ? [{ t: "לפורציה", s: "", g: 100 }] : [{ t: "ל־100 ג׳", s: "", g: 100 }].concat(i.units.slice(0, 2).map(function (u) { return { t: esc(cleanUnit(u.name_he)), s: n(r0(u.grams)) + " ג׳", g: u.grams }; }));
     var line = function (label, key, unit) { return '<div class="nr"><span>' + label + "</span>" + cols.map(function (c) { var v = valsFor(i, c.g)[key]; return '<b class="n">' + (key === "kcal" ? Math.round(v) : r0(v)) + (unit ? "<small>" + unit + "</small>" : "") + "</b>"; }).join("") + "</div>"; };
     var more = i.units.slice(2).map(function (u) { return '<div class="mu">' + esc(cleanUnit(u.name_he)) + " · " + n(r0(u.grams)) + " ג׳ · " + n(Math.round(valsFor(i, u.grams).kcal)) + " קלוריות</div>"; }).join("");
-    openSheet(head(esc(i.name), CAT_IC[i.cat] || "🥣") +
+    openSheet(head(esc(i.name), i.icon || CAT_IC[i.cat] || "🥣") +
       '<div class="itags"><span class="tag cat">' + (CAT_LABEL[i.cat] || "") + "</span>" + (i.est ? '<span class="tag est">הערכה</span>' : "") + (i.custom ? '<span class="tag mine">שלי</span>' : "") + (i.edited ? '<span class="tag ed">ערכתי</span>' : "") + "</div>" +
       '<div class="sh-body ntab"><div class="nr nh"><span></span>' + cols.map(function (c) { return "<b>" + c.t + (c.s ? "<small>" + c.s + "</small>" : "") + "</b>"; }).join("") + "</div>" +
       line("קלוריות", "kcal", "") + line("חלבון", "protein", "ג׳") + line("פחמימה", "carbs", "ג׳") + line("שומן", "fat", "ג׳") + "</div>" +

@@ -29,6 +29,7 @@ Static PWA (vanilla JS, no build). Hebrew RTL, iPhone-first.
     python3 test/v22.py http://127.0.0.1:8781/         # v22: floating button opens מאגר ערכים; water tracker hidden (data kept)
     python3 test/v24.py http://127.0.0.1:8781/         # v24: meal from a plate photo: split 📷/✏️ emoji buttons, view-only summary + ✏️ עריכה, question popup, Q&A, not-in-DB item, editable summary, errors (real function via deno + fake Gemini; + WebKit)
     python3 test/v25.py http://127.0.0.1:8781/         # v25: one-off restaurant meal in the builder + add from weekly/day for a past day
+    python3 test/v26.py http://127.0.0.1:8781/         # v26: משקאות category (before אחר) and built-in USDA drinks
     (cd supabase/functions/plato-label && deno test --allow-net --allow-env label_test.ts)   # plato-label function unit tests (fake Gemini + fake auth)
     (cd supabase/functions/plato-plate && deno test --allow-net --allow-env plate_test.ts)   # plato-plate function unit tests (fake Gemini + fake auth)
     PLATO_E2E_FILE=creds.json python3 test/v8_real.py  # real Supabase e2e with a throwaway, pre-confirmed account (OTP calls stubbed, no mail sent; delete it afterwards)
@@ -37,14 +38,14 @@ Screenshots go to `shots/`.
 ## Files
 - `index.html` — shell, APP_VERSION, SW registration (printer pattern: network-first HTML, `?v=` assets, skipWaiting, reload to `?sw=N`).
 - `sw.js` — bump `APP_VERSION` here and in index.html (`?v=` too) on every release.
-- `js/ingredients.js` — generated from `/workspace/plato/ingredients.json` (Aki's DB, 130 items).
+- `js/ingredients.js` — generated from `/workspace/plato/ingredients.json` (Aki's DB, 137 items).
 - `js/store.js` — data layer (`window.Store`), localStorage key `plato-v1`, `userId` + `schema` fields; swap `LocalAdapter` for a remote adapter later.
 - `js/app.js` — UI (home / new-meal sheet / build / settings).
 - `css/style.css`, `fonts/` (Assistant, Frank Ruhl Libre), `icons/` (from the real logo).
 
 Regenerate the DB file after Aki updates the JSON:
 
-    python3 -c "import json;d=json.load(open('/workspace/plato/ingredients.json'));keep=['id','name_he','category','brand','is_roei_product','per_100g','units','source','flagged'];out={'daily_target':d['daily_target'],'ingredients':[{k:i.get(k) for k in keep} for i in d['ingredients']]};open('js/ingredients.js','w').write('window.PLATO_DB='+json.dumps(out,ensure_ascii=False)+';\n')"
+    python3 -c "import json;d=json.load(open('/workspace/plato/ingredients.json'));keep=['id','name_he','category','brand','is_roei_product','per_100g','units','source','flagged'];out={'daily_target':d['daily_target'],'ingredients':[{**{k:i.get(k) for k in keep},**({'icon':i['icon']} if i.get('icon') else {})} for i in d['ingredients']]};open('js/ingredients.js','w').write('window.PLATO_DB='+json.dumps(out,ensure_ascii=False)+';\n')"
 
 ## Label scan (v11)
 `supabase/functions/plato-label/` is the Edge Function in the CASA project (PLATO-only, name `plato-label`, `verify_jwt=false` because it checks the user's JWT itself against `/auth/v1/user`).
@@ -123,3 +124,9 @@ If Gemini's default model is busy (503) or missing (404), `plato-label` retries 
 - In the meal, the item is removable and editable (the same popup). Confirming the meal adds it to the day totals like any other item.
 - **מעקב שבועי**: a 🍽️ button on every past day row, and **🍽️ מסעדה** next to **＋ הוספת ארוחה ליום הזה** in the day view. Both open the same form with a meal-type picker and add a new meal of that type on that day; daily and weekly totals update. Today is added from the meal builder (option A), not from the weekly row.
 - Deployed to GitHub Pages as v25. No Edge Function or Supabase schema change.
+
+## Drinks / משקאות (v26)
+- New values-DB category **משקאות**, placed immediately before **אחר** in the DB tabs, the meal-builder category bar, and the add/edit category dropdowns. Drinks are regular DB items (kcal, protein, carbs, fat, units) — no separate alcohol line.
+- Built-in drinks (USDA SR Legacy, plus two computed cups) are seeded in `ingredients.json` / `js/ingredients.js` with new ids; existing items (coffee, milk, etc.) are unchanged. Cocktail is tagged **הערכה**.
+- Each built-in drink has its own emoji after the name in the values DB, the meal builder, the details sheet header, and the meal summary (🍷 🥂 🍺 🥃 🥤 ☕ 🍸). Other catalog items are unchanged (they have no per-item icon).
+- Deployed to GitHub Pages as v26. No Edge Function or Supabase schema change.

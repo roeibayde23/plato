@@ -890,3 +890,12 @@ body.nofab #tipfab.waterfab{display:none}
 .rest-card .btn.pri{margin-top:4px}
 .rest-card .sh-body{border-radius:16px}
 .rest-card .frow small{font-weight:400;color:var(--mut)}
+
+/* v26: one more category tab (משקאות). Keep the bar scrolling, not wrapping or clipping. */
+.seg button{padding:7px 7px}
+/* Selected-row stepper + unit picker wrap at 360 instead of overflowing the name column. */
+.r4 .rt{overflow:hidden;max-width:100%}
+.ctl{flex-wrap:wrap;max-width:100%}
+
+/* v26: optional per-item emoji (drinks). Sits after the name, like a suffix; items without an icon are unchanged. */
+.nm .iic{display:inline-block;margin-inline-start:5px;font-size:18px;line-height:1;vertical-align:-2px}
