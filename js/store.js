@@ -91,7 +91,14 @@
         var ru = (R.days[wk] && R.days[wk].water && R.days[wk].water.u) || 0;
         out.days[wk].water = { logs: logs, u: Math.max(lu, ru) };
       }
-      if (!out.days[wk].meals.length && !(out.days[wk].water && out.days[wk].water.logs && out.days[wk].water.logs.length)) delete out.days[wk];
+      var lm = L.days[wk] || {}, rm = R.days[wk] || {};
+      var mf = mergeFlag(lm.missing, rm.missing);
+      var mt = dead["miss:" + wk];
+      if (mt && mf && mt >= flagT(mf)) mf = null;
+      if (mf && mf.on) out.days[wk].missing = mf;
+      var hf = mergeFlag(lm.missHint, rm.missHint);
+      if (hf) out.days[wk].missHint = hf;
+      if (!dayHeld(out.days[wk])) delete out.days[wk];
     }
     out.dishes = mergeList(L.dishes, R.dishes, "dish", function (d) { return d.id; }, dead);
     out.customIngredients = mergeList(L.customIngredients, R.customIngredients, "custom", function (c) { return c.id; }, dead);
@@ -111,6 +118,20 @@
   }
   function st() { return state || load(); }
   function clone(x) { return JSON.parse(JSON.stringify(x)); }
+  function flagT(f) { return f ? (f.u || 0) : 0; }
+  function mergeFlag(a, b) {
+    if (!a) return b; if (!b) return a;
+    return flagT(b) > flagT(a) ? b : a;
+  }
+  // v27: a day record stays if it has meals, water, a חסר מידע mark, or a dismissed prompt
+  function dayHeld(d) {
+    if (!d) return false;
+    if (d.meals && d.meals.length) return true;
+    if (d.water && d.water.logs && d.water.logs.length) return true;
+    if (d.missing && d.missing.on) return true;
+    if (d.missHint && d.missHint.hidden) return true;
+    return false;
+  }
 
   function sumTotals(items) {
     var t = { kcal: 0, protein: 0, carbs: 0, fat: 0 };
@@ -139,9 +160,38 @@
     setGoal: function (g) { Object.assign(st().goal, g); stamp("goal"); save(); },
 
     day: function (key) {
-      var d = st().days[key || dateKey()];
+      key = key || dateKey();
+      var d = st().days[key];
       var meals = d ? clone(d.meals) : [];
-      return { key: key || dateKey(), meals: meals, totals: sumTotals(meals.map(function (m) { return m.totals; })) };
+      return {
+        key: key,
+        meals: meals,
+        totals: sumTotals(meals.map(function (m) { return m.totals; })),
+        missing: !!(d && d.missing && d.missing.on),
+        missHintHidden: !!(d && d.missHint && d.missHint.hidden)
+      };
+    },
+    // v27: חסר מידע — a flag on the existing day object inside plato_state (no new table)
+    setMissing: function (key, on) {
+      key = key || dateKey();
+      var s = st();
+      if (!s.days[key]) s.days[key] = { meals: [] };
+      if (on) {
+        delete s.deleted["miss:" + key];
+        s.days[key].missing = { on: true, u: now() };
+      } else {
+        tomb("miss", key);
+        delete s.days[key].missing;
+        if (!dayHeld(s.days[key])) delete s.days[key];
+      }
+      save();
+    },
+    hideMissHint: function (key) {
+      key = key || dateKey();
+      var s = st();
+      if (!s.days[key]) s.days[key] = { meals: [] };
+      s.days[key].missHint = { hidden: true, u: now() };
+      save();
     },
     addMeal: function (key, meal) {
       var s = st(); key = key || dateKey();
@@ -160,7 +210,7 @@
     deleteMeal: function (key, id) {
       var d = st().days[key]; if (!d) return;
       d.meals = d.meals.filter(function (m) { return m.id !== id; }); tomb("meal", id);
-      if (!d.meals.length && !(d.water && d.water.logs && d.water.logs.length)) delete st().days[key];
+      if (!dayHeld(d)) delete st().days[key];
       save();
     },
 
@@ -228,7 +278,7 @@
       var d = st().days[key]; if (!d || !d.water) return;
       d.water.logs = (d.water.logs || []).filter(function (x) { return x.id !== id; });
       d.water.u = now(); tomb("water", id);
-      if (!d.meals.length && !d.water.logs.length) delete st().days[key];
+      if (!dayHeld(d)) delete st().days[key];
       save();
     },
 

@@ -230,14 +230,31 @@
   }
   // v15: every goal type — a logged day is green when kcal ≤ goal, red only when kcal > goal.
   // A day with no meals is neither (the bar stays the empty style). No ±10% band.
-  function dayGoalClass(kcal) {
-    if (!(kcal > 0)) return "";
+  function dayGoalClass(kcal, miss) {
+    if (miss || !(kcal > 0)) return "";
     return kcal <= S.goal().kcal ? "met" : "miss";
+  }
+  // v27: a past day is "incomplete" (prompt card) if it has fewer than 2 meals or is under 50% of the kcal goal.
+  var MISS_MEALS = 2, MISS_KCAL = 0.5;
+  function isIncomplete(key) {
+    if (key === S.dateKey()) return false;
+    var d = S.day(key), g = S.goal();
+    return d.meals.length < MISS_MEALS || d.totals.kcal < g.kcal * MISS_KCAL;
+  }
+  function missPromptText(d) {
+    if (!d.meals.length) return "לא נרשם כלום ביום הזה — לסמן כחסר מידע?";
+    if (d.meals.length === 1) return "נרשמה רק ארוחה אחת ביום הזה — לסמן כחסר מידע?";
+    return "נרשם רק חלק מהיום — לסמן כחסר מידע?";
   }
   function weekMini(g) {
     var now = new Date(), week = [], sum = 0, cnt = 0, maxV = g.kcal * 1.15, H = 66;
-    for (var i = 6; i >= 0; i--) { var d = new Date(now.getFullYear(), now.getMonth(), now.getDate() - i), k = S.day(S.dateKey(d)).totals.kcal; week.push({ d: d, k: k, today: i === 0 }); if (k > 0) { sum += k; cnt++; if (k > maxV) maxV = k; } }
-    var bars = week.map(function (w) { var h = w.k > 0 ? Math.max(4, Math.round(w.k / maxV * H)) : 0, st = dayGoalClass(w.k); return '<div class="d' + (w.today ? " today" : "") + (w.k > 0 ? "" : " none") + (st ? " " + st : "") + '"><span class="kv n">' + (w.k > 0 ? fmt(w.k) : "") + '</span><i style="' + (h ? "height:" + h + "px" : "") + '"></i>' + DAYS[w.d.getDay()] + "</div>"; }).join("");
+    for (var i = 6; i >= 0; i--) {
+      var d = new Date(now.getFullYear(), now.getMonth(), now.getDate() - i), rec = S.day(S.dateKey(d)), k = rec.totals.kcal;
+      week.push({ d: d, k: k, today: i === 0, miss: rec.missing });
+      if (k > 0 && !rec.missing) { sum += k; cnt++; }
+      if (k > maxV) maxV = k;
+    }
+    var bars = week.map(function (w) { var h = w.k > 0 ? Math.max(4, Math.round(w.k / maxV * H)) : 0, st = dayGoalClass(w.k, w.miss); return '<div class="d' + (w.today ? " today" : "") + (w.miss ? " missing" : "") + (w.k > 0 ? "" : " none") + (st ? " " + st : "") + '"><span class="kv n">' + (w.k > 0 ? fmt(w.k) : "") + '</span><i style="' + (h ? "height:" + h + "px" : "") + '"></i>' + DAYS[w.d.getDay()] + "</div>"; }).join("");
     var goalTop = 22 + (H - Math.round(g.kcal / maxV * H));   // v11: no average in the header; each bar shows its kcal
     return '<button class="sec link" data-go="#/weekly"><b>מעקב שבועי</b><span>לפירוט ←</span></button>' +
       '<button class="wk wkcard" data-go="#/weekly" aria-label="מעקב שבועי"><div class="bars kvb"><span class="gl" style="top:' + goalTop + 'px"></span>' + bars + "</div></button>";
@@ -630,14 +647,28 @@
       var pts = (x.miss.length && x.miss[0].indexOf("כמעט כלום") !== 0 ? x.miss : x.good).slice(0, 3);
       tease = '<button class="card dtease" data-go="#/insights/' + key + '"><span class="tx"><b>מסקנות' + (key === today && x.partial ? ' <small>· עד עכשיו</small>' : "") + "</b>" + pts.join(" · ") + '</span><span class="go">לכל המסקנות ←</span></button>';
     }
+    var past = key !== today;
+    var miss = day.missing;
+    var showCard = past && !miss && isIncomplete(key) && !day.missHintHidden;
+    var missBanner = miss ? '<div class="miss-banner"><span class="miss-badge">חסר מידע</span><small>לא נכנס לממוצע השבועי וליעדים</small></div>' : "";
+    var missCard = showCard ? '<div class="miss-card"><p>' + missPromptText(day) + '</p><div class="miss-btns">' +
+      '<button class="btn-sm miss-yes" data-act="missyes" data-key="' + key + '">כן, חסר מידע</button>' +
+      '<button class="btn-sm miss-later" data-act="misslater" data-key="' + key + '">לא עכשיו</button></div></div>' : "";
+    var missLink = past ? '<button class="miss-link" type="button" data-act="misstoggle" data-key="' + key + '">' +
+      (miss ? "ביטול הסימון · חסר מידע" : "סימון ידני כחסר מידע") + "</button>" : "";
+    var mealsBlock = meals.length
+      ? '<div class="card dtab"><div class="dth"><span>ארוחה</span><span>קל׳</span><span>חלבון</span><span>פחמ׳</span><span>שומן</span><span></span></div>' + rows + "</div>"
+      : (showCard ? "" : '<div class="empty-card">לא נרשמו ארוחות ביום הזה</div>');
     $app.innerHTML = '<div class="set dayp dayc"><div class="phd"><button class="back" data-go="#/weekly">→ מעקב שבועי</button>' +
       '<div class="dnav"><button class="ib" data-go="#/day/' + shiftKey(key, -1) + '" aria-label="יום קודם">' + ICON.chevR + '</button><h1>' + dayLabel(key) + '</h1><button class="ib" data-go="#/day/' + shiftKey(key, 1) + '" aria-label="יום הבא"' + (key >= today ? " disabled" : "") + ">" + ICON.chevL + "</button></div></div>" +
+      missBanner +
       '<div class="card dsum">' + row("dk", "קלוריות", T.kcal, t.kcal, g.kcal, "", false) + row("dp", "חלבון", T.protein, t.protein, g.protein, gram, true) + row("dc", "פחמימה", T.carbs, t.carbs, g.carbs, gram, false) + row("df", "שומן", T.fat, t.fat, g.fat, gram, false) + "</div>" +
-      (meals.length ? '<div class="card dtab"><div class="dth"><span>ארוחה</span><span>קל׳</span><span>חלבון</span><span>פחמ׳</span><span>שומן</span><span></span></div>' + rows + "</div>"
-        : '<div class="empty-card">לא נרשמו ארוחות ביום הזה</div>') +
+      mealsBlock +
+      missCard +
       tease +
       '<div class="dadd"><button class="btn-sm" data-act="newmealday" data-key="' + key + '">＋ הוספת ארוחה ' + (key === today ? "להיום" : "ליום הזה") + "</button>" +
-      '<button class="btn-sm rest-day" data-act="restday" data-key="' + key + '" type="button">🍽️ מסעדה</button></div></div>';
+      '<button class="btn-sm rest-day" data-act="restday" data-key="' + key + '" type="button">🍽️ מסעדה</button></div>' +
+      missLink + "</div>";
   }
 
   // ---------- sheets ----------
@@ -1521,33 +1552,46 @@
   // ---------- weekly ----------
   function renderWeekly() {
     var now = new Date(), g = S.goal(), off = ui.weekOff, week = [], sum = 0, sumP = 0, cnt = 0, maxV = g.kcal * 1.15;
+    var missN = 0;
     for (var i = 6; i >= 0; i--) {
-      var d = new Date(now.getFullYear(), now.getMonth(), now.getDate() - i - 7 * off), t = S.day(S.dateKey(d)).totals;
-      week.push({ d: d, k: t.kcal, p: t.protein, today: off === 0 && i === 0 });
-      if (t.kcal > 0) { sum += t.kcal; sumP += t.protein; cnt++; if (t.kcal > maxV) maxV = t.kcal; }
+      var d = new Date(now.getFullYear(), now.getMonth(), now.getDate() - i - 7 * off), rec = S.day(S.dateKey(d)), t = rec.totals;
+      week.push({ d: d, k: t.kcal, p: t.protein, today: off === 0 && i === 0, miss: rec.missing });
+      if (rec.missing) missN++;
+      if (t.kcal > maxV) maxV = t.kcal;
+      if (t.kcal > 0 && !rec.missing) { sum += t.kcal; sumP += t.protein; cnt++; }
     }
+    var denom = 7 - missN;
     var H = 130, a = week[0].d, b = week[6].d;
     var range = a.getMonth() === b.getMonth() ? n(a.getDate() + "–" + b.getDate()) + " " + MONTHS[b.getMonth()] : n(a.getDate()) + " " + MONTHS[a.getMonth()] + " – " + n(b.getDate()) + " " + MONTHS[b.getMonth()];
     var bars = week.map(function (w) {
       var h = w.k > 0 ? Math.max(4, Math.round(w.k / maxV * H)) : 0;
-      var st = dayGoalClass(w.k);
-      return '<div class="d' + (w.today ? " today" : "") + (w.k > 0 ? "" : " none") + (st ? " " + st : "") + '" role="button" data-go="#/day/' + S.dateKey(w.d) + '"><span class="v n">' + (w.k > 0 ? fmt(w.k) : "") + '</span><i style="' + (h ? "height:" + h + "px" : "") + '"></i>' + DAYS[w.d.getDay()] + "</div>";
+      var st = dayGoalClass(w.k, w.miss);
+      return '<div class="d' + (w.today ? " today" : "") + (w.miss ? " missing" : "") + (w.k > 0 ? "" : " none") + (st ? " " + st : "") + '" role="button" data-go="#/day/' + S.dateKey(w.d) + '"><span class="v n">' + (w.k > 0 ? fmt(w.k) : "") + '</span><i style="' + (h ? "height:" + h + "px" : "") + '"></i>' + DAYS[w.d.getDay()] + (w.miss ? '<em class="miss-badge">חסר מידע</em>' : "") + "</div>";
     }).join("");
     var goalTop = 26 + (H - Math.round(g.kcal / maxV * H));
     var rows = week.slice().reverse().map(function (w) {
       var pct = Math.min(100, Math.round(w.k / Math.max(1, g.kcal) * 100));
-      var rst = dayGoalClass(w.k);
+      var rst = dayGoalClass(w.k, w.miss);
       var key = S.dateKey(w.d);
+      var mid;
+      if (w.miss) {
+        mid = '<span class="wv"><span class="bar muted"><i style="width:' + pct + '%"></i></span><small><em class="miss-badge">חסר מידע</em>' + (w.k > 0 ? " · " + n(Math.round(w.p)) + " ג׳ חלבון" : "") + "</small></span><span class=\"wk2\"><b class=\"n\">" + (w.k > 0 ? fmt(w.k) : "—") + "</b><small>" + (w.k > 0 ? "קלוריות" : "") + "</small></span>";
+      } else if (w.k > 0) {
+        mid = '<span class="wv"><span class="bar"><i style="width:' + pct + '%"></i></span><small>' + n(Math.round(w.p)) + ' ג׳ חלבון</small></span><span class="wk2"><b class="n">' + fmt(w.k) + "</b><small>קלוריות</small></span>";
+      } else {
+        mid = '<span class="wv"><small>לא נרשם · אפשר להוסיף</small></span><span class="wk2"><b>—</b></span>';
+      }
       return '<div class="wrwrap">' +
-        '<button class="wr' + (w.k > 0 ? "" : " none") + (rst ? " " + rst : "") + '" data-go="#/day/' + key + '"><span class="dn"><b>' + (w.today ? "היום" : "יום " + DAYNAME[w.d.getDay()]) + "</b><small>" + n(w.d.getDate()) + " " + MONTHS[w.d.getMonth()] + "</small></span>" +
-        (w.k > 0 ? '<span class="wv"><span class="bar"><i style="width:' + pct + '%"></i></span><small>' + n(Math.round(w.p)) + ' ג׳ חלבון</small></span><span class="wk2"><b class="n">' + fmt(w.k) + "</b><small>קלוריות</small></span>" : '<span class="wv"><small>לא נרשם · אפשר להוסיף</small></span><span class="wk2"><b>—</b></span>') + ICON.chevL + "</button>" +
+        '<button class="wr' + (w.k > 0 ? "" : " none") + (w.miss ? " missing" : "") + (rst ? " " + rst : "") + '" data-go="#/day/' + key + '"><span class="dn"><b>' + (w.today ? "היום" : "יום " + DAYNAME[w.d.getDay()]) + "</b><small>" + n(w.d.getDate()) + " " + MONTHS[w.d.getMonth()] + "</small></span>" +
+        mid + ICON.chevL + "</button>" +
         (w.today ? "" : '<button class="rweek" data-act="restday" data-key="' + key + '" type="button" aria-label="ארוחה במסעדה ליום ' + DAYNAME[w.d.getDay()] + '">🍽️</button>') +
         "</div>";
     }).join("");
+
     $app.innerHTML = '<div class="set wkp">' + pageHead("מעקב שבועי") +
       '<div class="wnav"><button class="ib" data-act="wkprev" aria-label="שבוע קודם">' + ICON.chevR + '</button><span><b>' + (off === 0 ? "7 הימים האחרונים" : off === 1 ? "שבוע קודם" : "לפני " + n(off) + " שבועות") + "</b><small>" + range + '</small></span><button class="ib" data-act="wknext" aria-label="שבוע הבא"' + (off === 0 ? " disabled" : "") + ">" + ICON.chevL + "</button></div>" +
       '<div class="card wkc"><div class="bars tall"><span class="gl" style="top:' + goalTop + 'px"><em>יעד ' + n(fmt(g.kcal)) + "</em></span>" + bars + "</div></div>" +
-      '<div class="stats"><div><b class="n">' + (cnt ? fmt(sum / cnt) : "—") + "</b><small>ממוצע קלוריות ליום</small></div><div><b class=\"n\">" + (cnt ? Math.round(sumP / cnt) : "—") + "</b><small>ממוצע חלבון (ג׳)</small></div><div><b class=\"n\">" + cnt + "/7</b><small>ימים שנרשמו</small></div></div>" +
+      '<div class="stats"><div><b class="n">' + (cnt ? fmt(sum / cnt) : "—") + "</b><small>ממוצע מתוך " + n(cnt) + " ימים</small></div><div><b class=\"n\">" + (cnt ? Math.round(sumP / cnt) : "—") + "</b><small>ממוצע חלבון (ג׳)</small></div><div><b class=\"n\">" + cnt + "/" + denom + "</b><small>ימים שנרשמו</small></div></div>" +
       '<div class="gt">יום אחר יום · לוחצים על יום כדי לראות ולערוך</div><div class="card wlist">' + rows + "</div></div>";
   }
 
@@ -1827,6 +1871,22 @@
         case "delmeal": if (!arm(el, "meal" + el.getAttribute("data-id"))) return; var dk = el.getAttribute("data-key") || S.dateKey(); S.deleteMeal(dk, el.getAttribute("data-id")); closeSheet(); route(); toast("הארוחה נמחקה"); return;
         case "editmeal": editMeal(el.getAttribute("data-id"), el.getAttribute("data-key") || S.dateKey()); return;
         case "newmealday": sheetNewMeal(el.getAttribute("data-key")); return;
+        case "missyes":
+          S.setMissing(el.getAttribute("data-key"), true);
+          toast("סומן כחסר מידע");
+          route();
+          return;
+        case "misslater":
+          S.hideMissHint(el.getAttribute("data-key"));
+          route();
+          return;
+        case "misstoggle":
+          var mk = el.getAttribute("data-key");
+          var on = !S.day(mk).missing;
+          S.setMissing(mk, on);
+          toast(on ? "סומן כחסר מידע" : "הסימון בוטל");
+          route();
+          return;
         case "fixeye": commitFix(); ui.fixesOpen = !ui.fixesOpen; ui.fixAdding = false; renderSettings(); return;
         case "fixadd": commitFix(); ui.fixesOpen = true; ui.fixAdding = true; renderSettings(); return;
         case "fixcancel": var fi = document.getElementById("fixIn"); if (fi) fi.value = ""; ui.fixAdding = false; renderSettings(); return;

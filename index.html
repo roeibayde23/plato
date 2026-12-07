@@ -14,7 +14,7 @@
   <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
   <link rel="stylesheet" href="css/style.css?v=23">
   <script>
-    window.APP_VERSION = "26";
+    window.APP_VERSION = "27";
     window.APP_BASE = (function () {
       var path = location.pathname;
       if (/\/index\.html$/.test(path)) path = path.replace(/index\.html$/, "");
@@ -35,7 +35,7 @@
   <script>
     if ("serviceWorker" in navigator && location.protocol !== "file:") {
       (function () {
-        var version = window.APP_VERSION || "26";
+        var version = window.APP_VERSION || "27";
         var swUrl = window.APP_BASE + "sw.js";
         function markReloaded() { try { sessionStorage.setItem("plato-sw-reloaded", version); } catch (e) {} }
         function alreadyReloaded() { try { return sessionStorage.getItem("plato-sw-reloaded") === version; } catch (e) { return false; } }

@@ -30,6 +30,7 @@ Static PWA (vanilla JS, no build). Hebrew RTL, iPhone-first.
     python3 test/v24.py http://127.0.0.1:8781/         # v24: meal from a plate photo: split 📷/✏️ emoji buttons, view-only summary + ✏️ עריכה, question popup, Q&A, not-in-DB item, editable summary, errors (real function via deno + fake Gemini; + WebKit)
     python3 test/v25.py http://127.0.0.1:8781/         # v25: one-off restaurant meal in the builder + add from weekly/day for a past day
     python3 test/v26.py http://127.0.0.1:8781/         # v26: משקאות category (before אחר) and built-in USDA drinks
+    python3 test/v27.py http://127.0.0.1:8781/         # v27: mark a past day as חסר מידע (partial days too; weekly averages skip marked days)
     (cd supabase/functions/plato-label && deno test --allow-net --allow-env label_test.ts)   # plato-label function unit tests (fake Gemini + fake auth)
     (cd supabase/functions/plato-plate && deno test --allow-net --allow-env plate_test.ts)   # plato-plate function unit tests (fake Gemini + fake auth)
     PLATO_E2E_FILE=creds.json python3 test/v8_real.py  # real Supabase e2e with a throwaway, pre-confirmed account (OTP calls stubbed, no mail sent; delete it afterwards)
@@ -130,3 +131,11 @@ If Gemini's default model is busy (503) or missing (404), `plato-label` retries 
 - Built-in drinks (USDA SR Legacy, plus two computed cups) are seeded in `ingredients.json` / `js/ingredients.js` with new ids; existing items (coffee, milk, etc.) are unchanged. Cocktail is tagged **הערכה**.
 - Each built-in drink has its own emoji after the name in the values DB, the meal builder, the details sheet header, and the meal summary (🍷 🥂 🍺 🥃 🥤 ☕ 🍸). Other catalog items are unchanged (they have no per-item icon).
 - Deployed to GitHub Pages as v26. No Edge Function or Supabase schema change.
+
+## חסר מידע (v27)
+- A past day can be marked **חסר מידע**. The in-page prompt (option C) appears on past days that are empty **or clearly incomplete**: fewer than 2 meals **or** under 50% of the kcal goal. Today never gets the card.
+- Copy: empty — «לא נרשם כלום ביום הזה — לסמן כחסר מידע?»; one meal — «נרשמה רק ארוחה אחת ביום הזה — לסמן כחסר מידע?»; 2+ meals but low kcal — «נרשם רק חלק מהיום — לסמן כחסר מידע?». Buttons: «כן, חסר מידע» / «לא עכשיו». «לא עכשיו» hides the card for that day (kept in `plato_state`).
+- A low-key «סימון ידני כחסר מידע» / «ביטול הסימון · חסר מידע» control is on every past day, so any day can be marked or unmarked by hand. Adding a meal does **not** clear the mark (partial days are the point); unmark is manual.
+- Marked days keep their logged meals visible, but are left out of weekly averages and goal hit/miss colors. The kcal caption is **ממוצע מתוך N ימים**; «ימים שנרשמו» is counted / (7 − marked).
+- Stored as `days[date].missing` and `days[date].missHint` inside the existing `plato_state` jsonb (merge by `u`, unmark uses a `miss:` tombstone). No schema change, no new table. Water UI stays hidden.
+- Deployed to GitHub Pages as v27. No Edge Function or Supabase schema change.

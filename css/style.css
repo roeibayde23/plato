@@ -899,3 +899,24 @@ body.nofab #tipfab.waterfab{display:none}
 
 /* v26: optional per-item emoji (drinks). Sits after the name, like a suffix; items without an icon are unchanged. */
 .nm .iic{display:inline-block;margin-inline-start:5px;font-size:18px;line-height:1;vertical-align:-2px}
+
+
+/* ---------- v27: חסר מידע ---------- */
+.miss-banner{display:flex;align-items:center;gap:8px;margin:10px 18px 0;flex-wrap:wrap}
+.miss-badge{display:inline-block;font:700 11px Assistant;color:#6B5A3E;background:#EDE6D6;border:1px solid #D6CDB8;border-radius:999px;padding:2px 8px;font-style:normal;letter-spacing:0;white-space:nowrap}
+.miss-banner small{font-size:12px;color:var(--mut)}
+.miss-card{margin:12px 18px 0;background:#F7F1E4;border:1px solid #E4D9C2;border-radius:16px;padding:14px 14px 12px}
+.miss-card p{margin:0 0 10px;font:600 15px Assistant;color:var(--brd);line-height:1.45}
+.miss-btns{display:flex;flex-wrap:wrap;gap:8px;justify-content:flex-start}
+.miss-btns .miss-yes{background:#EDE6D6;border-color:#C9BFA6;color:#4A3C28}
+.miss-btns .miss-later{background:transparent;color:var(--mut);border-color:transparent}
+.miss-link{display:block;margin:10px auto 0;padding:6px 8px;background:none;border:0;color:var(--mut);font:600 12.5px Assistant;text-decoration:underline;text-underline-offset:3px;cursor:pointer}
+.miss-link:active{color:var(--brd)}
+.bars.tall{height:200px;padding-bottom:6px}
+.bars.tall .d.missing i{background:#C9BFA6}
+.bars.tall .d.missing .v{color:#6B5A3E}
+.bars.tall .d.missing .miss-badge{display:block;font-size:8px;padding:1px 2px;margin:2px auto 0;max-width:100%;white-space:normal;line-height:1.15;text-align:center;overflow:visible;text-overflow:clip;border-radius:6px;box-sizing:border-box}
+.bars .d.missing i{background:#C9BFA6}
+.wr.missing .wv .bar.muted i,.wr .wv .bar.muted i{background:#C9BFA6}
+.wr.missing .wv small{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.wr.missing{background:transparent}
